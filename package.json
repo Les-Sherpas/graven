@@ -16,6 +16,7 @@
     "test:watch": "bunx --bun vitest",
     "check": "bun run typecheck && bun run lint && bun run test",
     "check:all": "bun run typecheck && bun run lint && bun run build && bun run test && bun run test:integration",
+    "bench": "bun run scripts/bench.ts",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down -v",
     "changeset": "changeset",
