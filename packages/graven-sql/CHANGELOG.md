@@ -1,5 +1,22 @@
 # @les-sherpas/graven-sql
 
+## 0.4.0
+
+### Minor Changes
+
+- 1a9684e: Aggregates can opt into snapshots with `defineAggregate({ snapshot: { version, every, schema } })`. A decision on a snapshotting aggregate now receives only the events after the stored snapshot, not the full history. Run `migrate()` to create the new `graven_snapshots` table before deploying a snapshotting aggregate; aggregates without `snapshot` never touch it. `EventStore` gains `readStreamAfter` and `readSnapshot`, `EventStoreTransaction` gains `writeSnapshot`, and `Aggregate` gains `snapshot`: a custom store or a hand-built `Aggregate` must add them. `createSqlEventStore({ tables })` accepts `snapshots` to rename the new table.
+- 07e03d9: `EventStoreTransaction.lockProjectionShared`/`lockProjectionExclusive` are replaced by `lockProjectionsShared(names)`/`lockProjectionsExclusive(names)`. The SQL store takes all of them in one statement ordered by key, so `decide` with several inline projections sends one lock statement instead of one per projection. Custom adapters must implement the new methods.
+
+### Patch Changes
+
+- 07e03d9: On MySQL/MariaDB, `decide` allocates global positions in one statement instead of two, through `last_insert_id(expr)`. `select last_insert_id()` in the same connection after an append now returns the last allocated global position.
+- 07e03d9: A successful inline projection no longer sends `release savepoint`; its savepoint stays open until the transaction ends.
+- 07e03d9: On Postgres, `decide` sets the stream's version in the same statement that inserts its events.
+- Updated dependencies [1a9684e]
+- Updated dependencies [07e03d9]
+- Updated dependencies [07e03d9]
+  - @les-sherpas/graven@0.4.0
+
 ## 0.3.2
 
 ### Patch Changes
