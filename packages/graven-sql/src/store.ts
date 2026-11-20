@@ -261,27 +261,28 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     return rows[0]?.position ?? 0;
   }
 
-  private async insertEvents(request: AppendRequest, stored: readonly StoredEvent[], currentVersion: number): Promise<void> {
+  private async insertEvents(request: AppendRequest, stored: readonly StoredEvent[], currentVersion: number, newVersion: number): Promise<void> {
     const { writeTimestamp } = this.shared.flavor;
+    const rows = stored.map((row) => ({
+      global_position: row.globalPosition,
+      stream_id: row.streamId,
+      stream_version: row.streamVersion,
+      aggregate_type: row.aggregateType,
+      event_id: row.eventId,
+      event_type: row.event.eventType,
+      event_revision: row.eventRevision,
+      payload: JSON.stringify(row.event.payload),
+      metadata: JSON.stringify(row.metadata),
+      occurred_at: writeTimestamp(row.event.occurredAt),
+      recorded_at: writeTimestamp(row.recordedAt),
+    }));
+    const statements = this.shared.flavor.appendStatements(this.shared.builder, rows, {
+      streamId: request.streamId,
+      version: newVersion,
+      updatedAt: writeTimestamp(this.shared.clock()),
+    });
     try {
-      await execute(
-        this.db,
-        this.shared.builder.insertInto("graven_events").values(
-          stored.map((row) => ({
-            global_position: row.globalPosition,
-            stream_id: row.streamId,
-            stream_version: row.streamVersion,
-            aggregate_type: row.aggregateType,
-            event_id: row.eventId,
-            event_type: row.event.eventType,
-            event_revision: row.eventRevision,
-            payload: JSON.stringify(row.event.payload),
-            metadata: JSON.stringify(row.metadata),
-            occurred_at: writeTimestamp(row.event.occurredAt),
-            recorded_at: writeTimestamp(row.recordedAt),
-          })),
-        ),
-      );
+      for (const statement of statements) await execute(this.db, statement);
     } catch (error) {
       this.translateInsertError(error, request, currentVersion);
     }
@@ -312,16 +313,8 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     const basePosition = await this.shared.flavor.allocatePositions(this.db, this.shared.builder, request.events.length);
     const stored = buildStoredEvents(request, basePosition, currentVersion, this.shared.clock());
 
-    await this.insertEvents(request, stored, currentVersion);
-
     const newVersion = currentVersion + request.events.length;
-    await execute(
-      this.db,
-      this.shared.builder
-        .updateTable("graven_streams")
-        .set({ version: newVersion, updated_at: this.shared.flavor.writeTimestamp(this.shared.clock()) })
-        .where("stream_id", "=", request.streamId),
-    );
+    await this.insertEvents(request, stored, currentVersion, newVersion);
     this.lockedStreamVersions.set(request.streamId, newVersion);
 
     return { newVersion, stored };

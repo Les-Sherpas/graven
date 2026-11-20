@@ -46,7 +46,7 @@ const cases = [
     name: "postgres (pg)",
     db: pgDb,
     truncate: () => sql`truncate ${sql.join(TABLES.map((t) => sql.table(t)))}`.execute(pgDb),
-    decideStatements: { one: 12, two: 16 },
+    decideStatements: { one: 11, two: 15 },
     positionStatements: 2,
   },
   {
@@ -60,7 +60,7 @@ const cases = [
   },
 ];
 
-describe.each(cases)("SqlEventStore ($name)", ({ db, truncate, decideStatements, positionStatements }) => {
+describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideStatements, positionStatements }) => {
   let store: SqlEventStore<TestDatabase>;
 
   beforeEach(async () => {
@@ -292,6 +292,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ db, truncate, decideStatements,
 
       expect(sent).toHaveLength(n === 1 ? decideStatements.one : decideStatements.two);
       expect(sent.filter((s) => s.includes("graven_positions"))).toHaveLength(positionStatements);
+      expect(sent.filter((s) => s.startsWith("update") && s.includes("graven_streams"))).toHaveLength(name.startsWith("postgres") ? 0 : 1);
     }
   });
 
