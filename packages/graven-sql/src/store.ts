@@ -337,9 +337,7 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     const versions = new Map(this.lockedStreamVersions);
     await sql`savepoint ${name}`.execute(this.db);
     try {
-      const result = await fn();
-      await sql`release savepoint ${name}`.execute(this.db);
-      return result;
+      return await fn();
     } catch (error) {
       await sql`rollback to savepoint ${name}`.execute(this.db);
       this.lockedStreamVersions.clear();

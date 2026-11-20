@@ -67,6 +67,6 @@ export interface EventStoreTransaction<W = void> extends EventStore<W> {
   lockProjectionExclusive(projectionName: string): Promise<void>;
   /** Row-lock a projector's checkpoint until this transaction ends; returns its position (0 when absent). */
   lockCheckpoint(projectorName: string): Promise<number>;
-  /** A throw rolls the savepoint back and rethrows; a return releases it. */
+  /** A throw rolls back to the savepoint and rethrows; a return keeps its writes, and the savepoint may stay open until the transaction ends. */
   savepoint<T>(fn: () => Promise<T>): Promise<T>;
 }

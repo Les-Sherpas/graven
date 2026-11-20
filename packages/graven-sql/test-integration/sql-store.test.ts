@@ -46,7 +46,7 @@ const cases = [
     name: "postgres (pg)",
     db: pgDb,
     truncate: () => sql`truncate ${sql.join(TABLES.map((t) => sql.table(t)))}`.execute(pgDb),
-    decideStatements: { one: 11, two: 15 },
+    decideStatements: { one: 10, two: 13 },
     positionStatements: 2,
   },
   {
@@ -55,7 +55,7 @@ const cases = [
     truncate: async () => {
       for (const t of TABLES) await mysqlDb.deleteFrom(t).execute();
     },
-    decideStatements: { one: 11, two: 15 },
+    decideStatements: { one: 10, two: 13 },
     positionStatements: 1,
   },
 ];
@@ -266,34 +266,50 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
     await db.schema.dropTable("widgets_read").execute();
   });
 
-  it("a warm decide sends the expected statements", async () => {
-    const created = defineEvent({ eventType: "widget.created" as const, latestRevision: 1, latest: z.object({ name: z.string() }) });
-    const widget = defineAggregate({
-      type: "widget",
-      events: [created],
-      initialState: null,
-      evolve: (_state: { name: string } | null, e): { name: string } => ({ name: e.payload.name }),
+  const countedEvent = defineEvent({ eventType: "widget.created" as const, latestRevision: 1, latest: z.object({ name: z.string() }) });
+  const countedWidget = defineAggregate({
+    type: "widget",
+    events: [countedEvent],
+    initialState: null,
+    evolve: (_state: { name: string } | null, e): { name: string } => ({ name: e.payload.name }),
+  });
+  const counted = (projectionName: string, after: () => void = () => {}) =>
+    defineProjection<{ name: string } | null, readonly [typeof countedEvent], Kysely<TestDatabase>>({
+      name: projectionName,
+      aggregate: countedWidget,
+      apply: async ({ streamId, version, writer }) => {
+        await writer.insertInto("graven_locks").values({ lock_key: `row:${projectionName}:${streamId}:${version}` }).execute();
+        after();
+      },
     });
-    const counted = (projectionName: string) =>
-      defineProjection<{ name: string } | null, readonly [typeof created], Kysely<TestDatabase>>({
-        name: projectionName,
-        aggregate: widget,
-        apply: async ({ streamId, version, writer }) => {
-          await writer.insertInto("graven_locks").values({ lock_key: `row:${projectionName}:${streamId}:${version}` }).execute();
-        },
-      });
+  const emitCreated = () => ({ emit: [{ eventType: "widget.created" as const, payload: { name: "a" } }], result: null });
+
+  it("a warm decide sends the expected statements", async () => {
     const projections = [counted("counted_a"), counted("counted_b")];
-    const emit = () => ({ emit: [{ eventType: "widget.created" as const, payload: { name: "a" } }], result: null });
 
     for (const n of [1, 2]) {
       const projected = createSqlEventStore({ db, projections: projections.slice(0, n) });
-      await decide(projected, widget, `w${n}`, emit);
-      const sent = await traced(() => decide(projected, widget, `w${n}`, emit));
+      await decide(projected, countedWidget, `w${n}`, emitCreated);
+      const sent = await traced(() => decide(projected, countedWidget, `w${n}`, emitCreated));
 
       expect(sent).toHaveLength(n === 1 ? decideStatements.one : decideStatements.two);
       expect(sent.filter((s) => s.includes("graven_positions"))).toHaveLength(positionStatements);
       expect(sent.filter((s) => s.startsWith("update") && s.includes("graven_streams"))).toHaveLength(name.startsWith("postgres") ? 0 : 1);
+      expect(sent.filter((s) => s.startsWith("release savepoint"))).toHaveLength(0);
     }
+  });
+
+  it("an earlier projection's writes survive a later projection's failure", async () => {
+    const failing = counted("fail", () => {
+      throw new Error("boom");
+    });
+    const projected = createSqlEventStore({ db, projections: [counted("counted_a"), failing], onProjectionError: () => {} });
+
+    await decide(projected, countedWidget, "w1", emitCreated);
+
+    expect(await scratchRow("row:counted_a:w1:1")).toBeDefined();
+    expect(await scratchRow("row:fail:w1:1")).toBeUndefined();
+    expect((await store.readStream("w1")).length).toBe(1);
   });
 
   it("decide rejects with ProjectionAggregateMismatchError when a projection was built over a different aggregate object", async () => {
