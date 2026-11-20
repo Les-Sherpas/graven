@@ -1,5 +1,5 @@
-import { fold } from "./aggregate.js";
-import type { Aggregate, SealedStateWithEvents } from "./aggregate.js";
+import { z } from "zod";
+import type { Aggregate, AggregateSnapshot, SealedStateWithEvents } from "./aggregate.js";
 import {
   ConcurrentModificationError,
   ProjectionAggregateMismatchError,
@@ -7,6 +7,7 @@ import {
   StreamVersionConflictError,
 } from "./errors.js";
 import type { EventFamilies, EventOf, InsertableEventOf, ParsedInsertable } from "./events.js";
+import { jsonValueSchema } from "./json.js";
 import type { EventStore, EventStoreTransaction, Projection } from "./store.js";
 import type { EventMetadata, EventToAppend, ExpectedVersion, StoredEvent, TimedEvent } from "./types.js";
 
@@ -96,9 +97,58 @@ function evolveProposal<S, C extends EventFamilies>(
   return { state: nextState, survivors, appended };
 }
 
-function expectedVersionAfter(existing: readonly StoredEvent[]): ExpectedVersion {
-  const last = existing.at(-1);
-  return last === undefined ? { kind: "no-stream" } : { kind: "exact", version: last.streamVersion };
+function expectedVersionAt(version: number): ExpectedVersion {
+  return version === 0 ? { kind: "no-stream" } : { kind: "exact", version };
+}
+
+/** The stored snapshot to fold from; undefined when the aggregate has none, or the stored one
+ * was written under another `snapshot.version` or fails its schema. */
+async function readBase<S, C extends EventFamilies, W>(
+  tx: EventStoreTransaction<W>,
+  aggregate: Aggregate<S, C>,
+  streamId: string,
+): Promise<{ readonly state: S; readonly streamVersion: number } | undefined> {
+  const config = aggregate.snapshot;
+  if (config === undefined) return undefined;
+  const stored = await tx.readSnapshot(streamId, aggregate.type);
+  if (stored === undefined || stored.snapshotVersion !== config.version) return undefined;
+  const parsed = z.safeParse(config.schema, stored.state);
+  if (!parsed.success) return undefined;
+  return { state: parsed.data, streamVersion: stored.streamVersion };
+}
+
+/** Skips the store call, with a warning, when `state` would not survive JSON or would fail
+ * the schema on read: such a snapshot would only be ignored. */
+async function writeSnapshot<S, W>(
+  tx: EventStoreTransaction<W>,
+  aggregateType: string,
+  config: AggregateSnapshot<S>,
+  streamId: string,
+  streamVersion: number,
+  state: S,
+): Promise<void> {
+  const warn = (error: unknown): void => {
+    console.warn(`graven: snapshot write failed for stream ${streamId}`, error);
+  };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(JSON.stringify(state)); // throws on cycles, BigInt and a top-level undefined
+  } catch (error) {
+    warn(error);
+    return;
+  }
+  const json = z.safeParse(jsonValueSchema, raw);
+  if (!json.success) {
+    warn(json.error);
+    return;
+  }
+  const checked = z.safeParse(config.schema, json.data);
+  if (!checked.success) {
+    warn(checked.error);
+    return;
+  }
+  // json.data, not checked.data: a schema with transforms runs once, on read.
+  await tx.writeSnapshot({ streamId, aggregateType, snapshotVersion: config.version, streamVersion, state: json.data });
 }
 
 async function applyInlineProjections<W>(
@@ -129,9 +179,12 @@ async function attemptDecide<S, C extends EventFamilies, R, W>(
     await tx.lockProjectionsShared(matchingProjections.map((p) => p.name));
     await tx.lockStream(streamId);
 
-    const existing = await tx.readStream(streamId);
-    const events = existing.map((row) => aggregate.events.parseStored(row));
-    const currentState = fold(aggregate, events);
+    const base = await readBase(tx, aggregate, streamId);
+    const baseVersion = base?.streamVersion ?? 0;
+    const rows =
+      aggregate.snapshot === undefined ? await tx.readStream(streamId) : await tx.readStreamAfter(streamId, baseVersion);
+    const events = rows.map((row) => aggregate.events.parseStored(row));
+    const currentState = events.reduce(aggregate.evolve, base?.state ?? aggregate.initialState);
 
     const proposal = decision(currentState, events);
     if (proposal === null) {
@@ -157,13 +210,18 @@ async function attemptDecide<S, C extends EventFamilies, R, W>(
     const result = await tx.append({
       streamId,
       aggregateType: aggregate.type,
-      expected: expectedVersionAfter(existing),
+      expected: expectedVersionAt(rows.at(-1)?.streamVersion ?? baseVersion),
       events: toAppend,
       metadata: { correlationId: attempt.newId(), ...attempt.metadata },
     });
 
     const sealed = aggregate.seal({ state: evolved.state, appended: evolved.appended });
     await applyInlineProjections(tx, matchingProjections, streamId, result.newVersion, sealed);
+
+    const config = aggregate.snapshot;
+    if (config !== undefined && result.newVersion - baseVersion >= config.every) {
+      await writeSnapshot(tx, aggregate.type, config, streamId, result.newVersion, evolved.state);
+    }
 
     return {
       appended: true,
@@ -179,6 +237,10 @@ type ExactEmit<P, C extends EventFamilies> = P extends { readonly emit: readonly
   ? readonly { readonly [K in keyof E]: K extends keyof InsertableEventOf<C> ? E[K] : never }[]
   : never;
 
+/** Locks the stream, folds it, runs `decision`, appends what it emits and runs inline projections, in one transaction.
+ * @param decision Pure and synchronous; may run more than once. Receives the folded state and the stream's events.
+ * For an aggregate with `snapshot`, those events are only the ones after the stored snapshot (possibly none), not
+ * the full history; without `snapshot`, the full history. */
 export async function decide<S, C extends EventFamilies, R, W, const P extends Proposal<C, R> = Proposal<C, R>>(
   store: EventStore<W>,
   aggregate: Aggregate<S, C>,

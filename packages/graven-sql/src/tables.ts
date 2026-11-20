@@ -4,6 +4,7 @@ export type TableNames = {
   readonly positions: string;
   readonly checkpoints: string;
   readonly locks: string;
+  readonly snapshots: string;
 };
 
 const DEFAULT_TABLE_NAMES: TableNames = {
@@ -12,6 +13,7 @@ const DEFAULT_TABLE_NAMES: TableNames = {
   positions: "graven_positions",
   checkpoints: "graven_checkpoints",
   locks: "graven_locks",
+  snapshots: "graven_snapshots",
 };
 
 const VALID_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;

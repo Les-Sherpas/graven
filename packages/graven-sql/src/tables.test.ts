@@ -9,6 +9,7 @@ describe("resolveTableNames", () => {
       positions: "graven_positions",
       checkpoints: "graven_checkpoints",
       locks: "graven_locks",
+      snapshots: "graven_snapshots",
     });
   });
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decide, defineAggregate, defineEvent, defineProjection } from "@les-sherpas/graven";
+import { decide, defineAggregate, defineEvent, defineProjection, fold } from "@les-sherpas/graven";
 import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@les-sherpas/graven-sql";
 import { Kysely, MysqlDialect, PostgresDialect, type LogEvent } from "kysely";
 import mysql2 from "mysql2";
@@ -53,6 +53,7 @@ const account = defineAggregate({
   type: "account",
   events: [opened, deposited, withdrawn],
   initialState: null,
+  snapshot: { version: 1, every: 100, schema: z.object({ owner: z.string(), balance: z.number() }).nullable() },
   evolve: (state, event): Account => {
     switch (event.eventType) {
       case "account.opened":
@@ -127,12 +128,19 @@ async function seed(store: Store, streamId: string, length: number): Promise<voi
     });
     appended += count;
   }
+  // Measured decides then start from a snapshot, as a long-lived stream would.
+  await store.transaction(async (tx) => {
+    const state = fold(account, (await tx.readStream(streamId)).map((row) => account.events.parseStored(row)));
+    await tx.writeSnapshot({ streamId, aggregateType: account.type, snapshotVersion: 1, streamVersion: length, state });
+  });
 }
 
 /** Trims the streams back to `length` events so every measured decide sees the same stream. */
 async function reset(db: Kysely<BenchDatabase>, streamIds: readonly string[], length: number): Promise<void> {
   await db.deleteFrom("graven_events").where("stream_id", "in", streamIds).where("stream_version", ">", length).execute();
   await db.updateTable("graven_streams").set({ version: length }).where("stream_id", "in", streamIds).execute();
+  // A snapshot ahead of the trimmed stream would make every decide fail.
+  await db.deleteFrom("graven_snapshots").where("stream_id", "in", streamIds).where("stream_version", ">", length).execute();
 }
 
 function percentile(sorted: readonly number[], q: number): number {
@@ -276,7 +284,7 @@ for (const target of targets) {
     .addColumn("id", "varchar(255)", (c) => c.primaryKey())
     .addColumn("balance", "bigint", (c) => c.notNull())
     .execute();
-  for (const table of ["graven_events", "graven_streams", "graven_checkpoints", "graven_locks", "bench_account_balances"] as const) {
+  for (const table of ["graven_events", "graven_streams", "graven_checkpoints", "graven_locks", "graven_snapshots", "bench_account_balances"] as const) {
     await db.deleteFrom(table).execute();
   }
   await db.updateTable("graven_positions").set({ position: 0 }).where("id", "=", 1).execute();

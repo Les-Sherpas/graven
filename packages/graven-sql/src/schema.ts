@@ -30,6 +30,14 @@ export type GravenDatabase = {
   graven_positions: { id: number; position: Integer };
   graven_checkpoints: { projector: string; position: Integer; updated_at: Timestamp };
   graven_locks: { lock_key: string };
+  graven_snapshots: {
+    stream_id: string;
+    aggregate_type: string;
+    snapshot_version: number;
+    stream_version: number;
+    state: ColumnType<unknown, string, string>;
+    created_at: Timestamp;
+  };
 };
 
 export type GravenTable = keyof GravenDatabase;
@@ -47,6 +55,7 @@ const GRAVEN_TABLES = [
   "graven_positions",
   "graven_checkpoints",
   "graven_locks",
+  "graven_snapshots",
 ] as const satisfies readonly GravenTable[];
 
 const GRAVEN_TABLE_SET: ReadonlySet<string> = new Set(GRAVEN_TABLES);
@@ -100,5 +109,6 @@ export function namesFor(tables: TableNames): Readonly<Record<GravenTable, strin
     graven_positions: tables.positions,
     graven_checkpoints: tables.checkpoints,
     graven_locks: tables.locks,
+    graven_snapshots: tables.snapshots,
   };
 }

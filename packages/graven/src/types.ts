@@ -54,3 +54,12 @@ export type AppendResult = {
   readonly newVersion: number;
   readonly stored: readonly StoredEvent[];
 };
+
+/** A stream's latest snapshot as a store holds it: `state` is raw JSON; `decide` validates it. */
+export type StreamSnapshot = {
+  readonly streamId: string;
+  readonly aggregateType: string;
+  readonly snapshotVersion: number; // the aggregate's `snapshot.version` when written
+  readonly streamVersion: number; // the stream version `state` was folded up to
+  readonly state: JsonValue;
+};

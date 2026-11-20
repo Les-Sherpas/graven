@@ -23,7 +23,7 @@ const db = new Kysely<GravenDatabase>({
   dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: process.env.DATABASE_URL }) }),
 });
 const store = createSqlEventStore({ db, projections: [] });
-await store.migrate(); // creates graven_events, graven_streams, graven_positions, graven_checkpoints, graven_locks
+await store.migrate(); // creates graven_events, graven_streams, graven_positions, graven_checkpoints, graven_locks, graven_snapshots
 ```
 
 Pass `store` to `decide`, `rebuild` and `startProjectors` from `@les-sherpas/graven`. The [repository README](https://github.com/Les-Sherpas/graven#readme) documents the concepts, the tables, the guarantees and the full API.

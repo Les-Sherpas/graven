@@ -2,12 +2,21 @@ import type { AppendRequest, AppendResult, EventStore, EventStoreTransaction } f
 
 type Forwarded<W> = Pick<
   EventStore<W>,
-  "readStream" | "readGlobal" | "readStreamIds" | "currentPosition" | "readCheckpoint" | "writeCheckpoint"
+  | "readStream"
+  | "readStreamAfter"
+  | "readSnapshot"
+  | "readGlobal"
+  | "readStreamIds"
+  | "currentPosition"
+  | "readCheckpoint"
+  | "writeCheckpoint"
 >;
 
 function forward<W>(target: EventStore<W>): Forwarded<W> {
   return {
     readStream: (streamId) => target.readStream(streamId),
+    readStreamAfter: (streamId, afterVersion) => target.readStreamAfter(streamId, afterVersion),
+    readSnapshot: (streamId, aggregateType) => target.readSnapshot(streamId, aggregateType),
     readGlobal: (options) => target.readGlobal(options),
     readStreamIds: (aggregateType) => target.readStreamIds(aggregateType),
     currentPosition: () => target.currentPosition(),
@@ -36,6 +45,7 @@ export function interceptAppend<W>(
       lockProjectionsExclusive: (projectionNames) => tx.lockProjectionsExclusive(projectionNames),
       lockCheckpoint: (projectorName) => tx.lockCheckpoint(projectorName),
       savepoint: (fn) => tx.savepoint(fn),
+      writeSnapshot: (snapshot) => tx.writeSnapshot(snapshot),
       append: (request) => intercept(request, tx),
       transaction: (fn) => tx.transaction((inner) => fn(wrapTransaction(inner))),
     };

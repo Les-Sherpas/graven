@@ -2,7 +2,7 @@
 
 Event sourcing for TypeScript: typed events, pure decisions, transactional projections, a Postgres/MySQL store.
 
-graven keeps a stream's history as an append-only log of events, and rebuilds the stream's current state from that log every time it has to make a decision. Every append goes through one runner, `decide`. It locks the stream, folds its history, calls your decision function, and writes the new events in one transaction. Inline projections run in that same transaction.
+graven keeps a stream's history as an append-only log of events, and rebuilds the stream's current state from that log every time it has to make a decision — or, for an aggregate that opts into snapshots, from its latest snapshot plus the events after it. Every append goes through one runner, `decide`. It locks the stream, folds its history, calls your decision function, and writes the new events in one transaction. Inline projections run in that same transaction.
 
 It is split into two packages:
 
@@ -165,9 +165,9 @@ sequenceDiagram
     App->>D: decide(store, aggregate, streamId, decision)
     D->>S: lock each projection of this aggregate (shared)
     D->>S: lock the stream (row lock)
-    D->>S: read the stream's events
+    D->>S: read the snapshot, then the events after it (snapshotting aggregates; otherwise the whole stream)
     S-->>D: stored events
-    D->>D: upcast old revisions, fold with evolve → state
+    D->>D: upcast old revisions, fold with evolve from the snapshot state → state
     D->>D: decision(state, events) → { emit, result } or null
     alt decision returned null
         D-->>App: { appended: false, reason: "refused" }
@@ -178,6 +178,7 @@ sequenceDiagram
             D->>P: apply(state, appended) inside a savepoint
             P-->>D: throw → savepoint rolled back, onProjectionError
         end
+        D->>S: write the snapshot when `every` events have accumulated (savepoint)
         D-->>App: { appended: true, result, version, events }
     end
 ```
@@ -252,6 +253,25 @@ An **aggregate** (`defineAggregate`) describes every stream of one kind:
 
 **Fold** is `events.reduce(evolve, initialState)`: it gives the current state of a stream.
 
+### Snapshot
+
+Folding the whole stream costs time proportional to its length. An aggregate can opt into snapshots so `decide` reads one stored state plus the events after it:
+
+```ts
+const account = defineAggregate({
+  // …type, events, initialState, evolve as above
+  snapshot: { version: 1, every: 100, schema: z.object({ owner: z.string(), balance: z.number() }).nullable() },
+});
+```
+
+- **`version`**: bump it whenever `evolve` or the state's shape changes. A snapshot stored under another version is ignored, so is one that fails `schema`; `decide` then folds from the start and writes a fresh snapshot on its next append.
+- **`every`**: `decide` writes a new snapshot, in the same transaction as the append, once the stream has grown by at least this many events since the last one.
+- **`schema`**: parses the stored state, and its output must be the aggregate's state type. The state must survive JSON (no `Date`, `Map` or class instance) and be declared as a type alias: an `interface` has no index signature, so the compiler rejects it.
+
+A failed snapshot write is rolled back to a savepoint and reported with `console.warn`; the decision still commits, since a lost snapshot only costs a full fold. A deadlock or serialization failure aborts the whole transaction instead, and the SQL store retries it. `rebuild`, catch-up projectors and projection replay never read snapshots.
+
+Deleting events from a stream by hand means deleting its `graven_snapshots` row too: a snapshot ahead of the stream makes every `decide` on it fail with `ConcurrentModificationError`.
+
 ### Decision
 
 A decision is a synchronous, pure function `(state, events) => { emit, result } | null`:
@@ -263,6 +283,8 @@ A decision is a synchronous, pure function `(state, events) => { emit, result } 
 It has to be synchronous because `decide` may run it more than once. An `await` inside it would repeat its side effect on every retry, so an `async` decision is rejected by the compiler. Load what the decision needs before calling `decide`, and pass it in through a closure.
 
 `eventRevision` is set by the store, never by the decision. An emitted event that carries it, or whose payload matches another event type, doesn't compile either.
+
+For an aggregate with `snapshot`, `events` holds only the events after the stored snapshot, possibly none, not the full history. A decision that needs the full history must not opt in.
 
 ### No-op elision
 
@@ -324,13 +346,13 @@ An event whose `apply` keeps failing blocks that projector, and nothing past it 
 - **Concurrency:** two `decide` calls on one stream run one after the other, never interleaved, because of the row lock on the stream.
 - **Global positions:** they have no gaps and follow commit order. A single counter row, locked until commit, hands them out. An identity column would leave holes on rollback, and a catch-up projector would stall on such a hole forever.
 - **Atomicity:** the events of one decision, and the inline projection writes that follow them, commit together or not at all.
-- **No deadlock:** `decide` takes its locks in the order projections (shared, taken in one statement ordered by key), then stream, then position counter. `rebuild` takes only the projection locks, in exclusive mode, in that same statement shape. `runProjector` takes only its checkpoint row. With the order fixed, they can't deadlock each other. A deadlock or serialization failure the database raises anyway (for example MariaDB gap locks on a projector's first checkpoint row) makes the SQL store retry the whole transaction.
+- **No deadlock:** `decide` takes its locks in the order projections (shared, taken in one statement ordered by key), then stream, then position counter, then the stream's `graven_snapshots` row (only on a decide that writes a snapshot, always under the stream lock, so no other transaction can hold it). `rebuild` takes only the projection locks, in exclusive mode, in that same statement shape. `runProjector` takes only its checkpoint row. With the order fixed, they can't deadlock each other. A deadlock or serialization failure the database raises anyway (for example MariaDB gap locks on a projector's first checkpoint row) makes the SQL store retry the whole transaction.
 - **Joining a transaction:** a store built over a caller's Kysely `Transaction` joins it. `decide` then commits or rolls back with the caller's own writes. The store never retries a joined transaction on a deadlock; the caller owns that retry.
 - **Time zones:** timestamps round-trip exactly, including milliseconds, whatever time zone the driver or pool is configured with.
 
 ## SQL schema
 
-`store.migrate()` creates five tables. It can be run again safely, and is meant for startup or a deploy step. If you manage migrations yourself, copy the tables into your own migration files. To rename them, use `createSqlEventStore({ tables: { events: "my_events" } })`.
+`store.migrate()` creates six tables. It can be run again safely, and is meant for startup or a deploy step. If you manage migrations yourself, copy the tables into your own migration files. To rename them, use `createSqlEventStore({ tables: { events: "my_events" } })`.
 
 | Table | Holds |
 |---|---|
@@ -339,6 +361,7 @@ An event whose `apply` keeps failing blocks that projector, and nothing past it 
 | `graven_positions` | The single counter row that hands out global positions. |
 | `graven_checkpoints` | One row per catch-up projector: the last position it applied. Each runner locks it while applying an event. |
 | `graven_locks` | One row per projection, locked shared by `decide` and exclusively by `rebuild`. |
+| `graven_snapshots` | `stream_id`, `aggregate_type`, `snapshot_version`, `stream_version`, `state`, `created_at`: one row per stream, the latest snapshot `decide` wrote. Safe to empty; the next decide refolds and rewrites it. |
 
 On MySQL/MariaDB, keys are `varchar(255)`, JSON columns are `json`, and timestamps are `datetime(3)` stored in UTC. On Postgres they are `text`, `jsonb` and `timestamptz`.
 
@@ -351,12 +374,12 @@ Every export has a TypeScript declaration and a doc comment; this section is a m
 | Export | Purpose |
 |---|---|
 | `defineEvent`, `defineEvents` | Declare an event family; build a registry that validates and upcasts payloads. |
-| `defineAggregate`, `fold` | Declare an aggregate; fold events into its state. |
+| `defineAggregate`, `fold` | Declare an aggregate (option `snapshot`); fold events into its state. |
 | `decide` | Lock, fold, decide, append and project in one transaction. Options: `metadata`, `occurredAt`, `clock`, `newId`, `maxAttempts`, `initialDelayMs`, `runInlineProjections`. |
 | `defineProjection`, `rebuild` | Inline read model; regenerate it from the log. |
 | `defineProjector`, `runProjector`, `startProjectors` | Catch-up projector; one pass; a scheduler. |
 | `createInMemoryStore` | A store with no database, for tests. |
-| `EventStore`, `EventStoreTransaction` | The store interface, and the handle its `transaction` passes to the callback: the only place the locks and savepoints exist. Implement both to write another adapter. |
+| `EventStore`, `EventStoreTransaction` | The store interface, and the handle its `transaction` passes to the callback: the only place the locks, savepoints and `writeSnapshot` exist. `readStreamAfter` and `readSnapshot` serve snapshotting decides. Implement both to write another adapter. |
 
 Every error extends `GravenError` and has a stable `code` and a `context` object:
 

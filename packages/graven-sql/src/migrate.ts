@@ -95,6 +95,22 @@ async function createLocksTable<DB>(target: MigrationTarget<DB>): Promise<void> 
   );
 }
 
+async function createSnapshotsTable<DB>(target: MigrationTarget<DB>): Promise<void> {
+  const { keyType, jsonType, timestampType } = target.flavor;
+  await execute(
+    target.db,
+    target.builder.schema
+      .createTable("graven_snapshots")
+      .ifNotExists()
+      .addColumn("stream_id", keyType, (c) => c.primaryKey())
+      .addColumn("aggregate_type", keyType, (c) => c.notNull())
+      .addColumn("snapshot_version", "integer", (c) => c.notNull())
+      .addColumn("stream_version", "integer", (c) => c.notNull())
+      .addColumn("state", jsonType, (c) => c.notNull())
+      .addColumn("created_at", timestampType, (c) => c.notNull()),
+  );
+}
+
 export async function migrateSchema<DB>(target: MigrationTarget<DB>): Promise<void> {
   const existing = new Set((await target.db.introspection.getTables()).map((table) => table.name));
   await createPositionsTable(target);
@@ -102,4 +118,5 @@ export async function migrateSchema<DB>(target: MigrationTarget<DB>): Promise<vo
   await createEventsTable(target, existing);
   await createCheckpointsTable(target);
   await createLocksTable(target);
+  await createSnapshotsTable(target);
 }

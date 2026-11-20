@@ -5,13 +5,14 @@ import { DuplicateEventIdError } from "./errors.js";
 import type { TableMap } from "./memory-tables.js";
 import { InMemoryWriter, commitTables, copyTables, restoreTables } from "./memory-tables.js";
 import type { EventStore, EventStoreTransaction, GlobalReadOptions, Projection, ProjectionErrorHandler } from "./store.js";
-import type { AppendRequest, AppendResult, StoredEvent } from "./types.js";
+import type { AppendRequest, AppendResult, StoredEvent, StreamSnapshot } from "./types.js";
 
 type RootState<T extends object> = {
   readonly streams: Map<string, number>;
   readonly events: StoredEvent[];
   readonly eventIds: Set<string>;
   readonly checkpoints: Map<string, number>;
+  readonly snapshots: Map<string, StreamSnapshot>;
   position: number;
   readonly tables: TableMap<T>;
   readonly streamMutexes: Map<string, Mutex>;
@@ -51,6 +52,7 @@ abstract class InMemoryReader<T extends object> {
 
   protected abstract stagedEvents(): readonly StoredEvent[];
   protected abstract pendingCheckpoint(name: string): number | undefined;
+  protected abstract pendingSnapshot(streamId: string): StreamSnapshot | undefined;
 
   private effectiveEvents(): StoredEvent[] {
     return [...this.shared.root.events, ...this.stagedEvents()];
@@ -60,6 +62,17 @@ abstract class InMemoryReader<T extends object> {
     return this.effectiveEvents()
       .filter((e) => e.streamId === streamId)
       .sort((a, b) => a.streamVersion - b.streamVersion);
+  }
+
+  async readStreamAfter(streamId: string, afterVersion: number): Promise<readonly StoredEvent[]> {
+    return this.effectiveEvents()
+      .filter((e) => e.streamId === streamId && e.streamVersion > afterVersion)
+      .sort((a, b) => a.streamVersion - b.streamVersion);
+  }
+
+  async readSnapshot(streamId: string, aggregateType: string): Promise<StreamSnapshot | undefined> {
+    const snapshot = this.pendingSnapshot(streamId) ?? this.shared.root.snapshots.get(streamId);
+    return snapshot?.aggregateType === aggregateType ? snapshot : undefined;
   }
 
   async readGlobal(options: GlobalReadOptions): Promise<readonly StoredEvent[]> {
@@ -98,6 +111,10 @@ class InMemoryStore<T extends object> extends InMemoryReader<T> implements Event
     return undefined;
   }
 
+  protected pendingSnapshot(): StreamSnapshot | undefined {
+    return undefined;
+  }
+
   async append(request: AppendRequest): Promise<AppendResult> {
     return this.transaction((tx) => tx.append(request));
   }
@@ -125,6 +142,7 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
   private readonly pendingEventIds = new Set<string>();
   private readonly pendingStreamVersions = new Map<string, number>();
   private readonly pendingCheckpoints = new Map<string, number>();
+  private readonly pendingSnapshots = new Map<string, StreamSnapshot>();
   private readonly lockedStreams = new Set<string>();
   private readonly lockedCheckpoints = new Set<string>();
   private readonly heldProjections = new Map<string, { readonly mode: LockMode; readonly unlock: () => void }>();
@@ -138,6 +156,10 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
 
   protected pendingCheckpoint(name: string): number | undefined {
     return this.pendingCheckpoints.get(name);
+  }
+
+  protected pendingSnapshot(streamId: string): StreamSnapshot | undefined {
+    return this.pendingSnapshots.get(streamId);
   }
 
   private stageTables(): TableMap<T> {
@@ -225,6 +247,10 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
     this.pendingCheckpoints.set(projectorName, position);
   }
 
+  async writeSnapshot(snapshot: StreamSnapshot): Promise<void> {
+    this.pendingSnapshots.set(snapshot.streamId, snapshot);
+  }
+
   async transaction<T2>(fn: (tx: EventStoreTransaction<InMemoryWriter<T>>) => Promise<T2>): Promise<T2> {
     return fn(this);
   }
@@ -237,6 +263,7 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
     const eventIdsSnap = new Set(this.pendingEventIds);
     const streamVersionsSnap = new Map(this.pendingStreamVersions);
     const checkpointsSnap = new Map(this.pendingCheckpoints);
+    const snapshotsSnap = new Map(this.pendingSnapshots);
 
     try {
       return await fn();
@@ -251,6 +278,8 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
       for (const [k, v] of streamVersionsSnap) this.pendingStreamVersions.set(k, v);
       this.pendingCheckpoints.clear();
       for (const [k, v] of checkpointsSnap) this.pendingCheckpoints.set(k, v);
+      this.pendingSnapshots.clear();
+      for (const [k, v] of snapshotsSnap) this.pendingSnapshots.set(k, v);
       throw error;
     }
   }
@@ -272,6 +301,9 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
     for (const [name, position] of this.pendingCheckpoints) {
       this.shared.root.checkpoints.set(name, position);
     }
+    for (const [streamId, snapshot] of this.pendingSnapshots) {
+      this.shared.root.snapshots.set(streamId, snapshot);
+    }
     if (this.staged) {
       commitTables(this.shared.root.tables, this.staged.baseline, this.staged.working);
     }
@@ -288,6 +320,7 @@ export function createInMemoryStore<T extends object = Record<never, never>>(opt
     events: [],
     eventIds: new Set(),
     checkpoints: new Map(),
+    snapshots: new Map(),
     position: 0,
     tables: {},
     streamMutexes: new Map(),
