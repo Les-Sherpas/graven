@@ -1,7 +1,8 @@
-import { afterAll, assert, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   decide,
+  fold,
   defineAggregate,
   defineEvent,
   defineProjection,
@@ -39,7 +40,35 @@ const pgDb = new Kysely<TestDatabase>({ dialect: new PostgresDialect({ pool: new
 // No `timezone` option: the store must keep `occurred_at` right whatever the pool converts.
 const mysqlDb = new Kysely<TestDatabase>({ dialect: new MysqlDialect({ pool: mysql2.createPool({ uri: MYSQL_URL }) }), log });
 
-const TABLES = ["graven_events", "graven_streams", "graven_checkpoints", "graven_locks"] as const satisfies readonly (keyof GravenDatabase)[];
+const TABLES = ["graven_events", "graven_streams", "graven_checkpoints", "graven_locks", "graven_snapshots"] as const satisfies readonly (keyof GravenDatabase)[];
+
+const counterCreated = defineEvent({ eventType: "counter.created" as const, latestRevision: 1, latest: z.object({}) });
+const counterIncremented = defineEvent({ eventType: "counter.incremented" as const, latestRevision: 1, latest: z.object({ by: z.number() }) });
+type CounterState = { count: number } | null;
+const counterStateSchema = z.object({ count: z.number() }).nullable();
+
+function makeCounter(options: { readonly elideNoOps?: boolean; readonly every?: number } = {}) {
+  return defineAggregate({
+    type: "counter",
+    events: [counterCreated, counterIncremented],
+    initialState: null,
+    elideNoOps: options.elideNoOps ?? false,
+    ...(options.every === undefined ? {} : { snapshot: { version: 1, every: options.every, schema: counterStateSchema } }),
+    evolve: (state: CounterState, event): CounterState => {
+      switch (event.eventType) {
+        case "counter.created":
+          return { count: 0 };
+        case "counter.incremented":
+          return event.payload.by === 0 ? (state ?? { count: 0 }) : { count: (state?.count ?? 0) + event.payload.by };
+      }
+    },
+  });
+}
+
+const plainCounter = makeCounter();
+const snapCounter = makeCounter({ every: 3 });
+const createCounter = () => ({ emit: [{ eventType: "counter.created" as const, payload: {} }], result: null });
+const incrementCounter = (by: number) => () => ({ emit: [{ eventType: "counter.incremented" as const, payload: { by } }], result: null });
 
 const cases = [
   {
@@ -529,6 +558,173 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
     expect(rows).toEqual(["e1", "e2", "e3"]);
     expect(a + b).toBe(3);
     expect(await store.readCheckpoint("collector")).toBe(3);
+  });
+
+  describe("snapshots", () => {
+    async function capture(counter: typeof plainCounter, id: string) {
+      let seen: { state: CounterState; length: number } | undefined;
+      const result = await decide(store, counter, id, (state, events) => {
+        seen = { state, length: events.length };
+        return null;
+      });
+      expect(result).toEqual({ appended: false, reason: "refused" });
+      assert(seen !== undefined);
+      return seen;
+    }
+
+    async function fullFold(id: string, upTo = Number.POSITIVE_INFINITY): Promise<CounterState> {
+      const rows = (await store.readStream(id)).filter((row) => row.streamVersion <= upTo);
+      return fold(plainCounter, rows.map((row) => plainCounter.events.parseStored(row)));
+    }
+
+    async function seedFour(id: string): Promise<void> {
+      const at = new Date();
+      const payloads = [{}, { by: 1 }, { by: 1 }, { by: 1 }];
+      await store.append({
+        streamId: id,
+        aggregateType: "counter",
+        expected: { kind: "no-stream" },
+        events: payloads.map((payload, i) => ({
+          eventId: `${id}-e${i}`,
+          eventType: i === 0 ? "counter.created" : "counter.incremented",
+          eventRevision: 1,
+          payload,
+          occurredAt: at,
+        })),
+        metadata: { correlationId: "seed" },
+      });
+    }
+
+    it("folds from the snapshot to the same state as a full fold", async () => {
+      await decide(store, snapCounter, "c1", createCounter);
+      for (let i = 1; i <= 8; i++) await decide(store, snapCounter, "c1", incrementCounter(i));
+      expect(await store.readSnapshot("c1", "counter")).toMatchObject({ streamVersion: 9 });
+
+      const atSnapshot = await capture(snapCounter, "c1");
+      expect(atSnapshot.length).toBe(0);
+      expect(atSnapshot.state).toEqual(await fullFold("c1"));
+
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      const afterOne = await capture(snapCounter, "c1");
+      expect(afterOne.length).toBe(1);
+      expect(afterOne.state).toEqual(await fullFold("c1"));
+    });
+
+    it("ignores a snapshot written under another version", async () => {
+      await seedFour("c1");
+      await store.transaction((tx) =>
+        tx.writeSnapshot({ streamId: "c1", aggregateType: "counter", snapshotVersion: 99, streamVersion: 4, state: { count: 1000 } }),
+      );
+      expect(await capture(snapCounter, "c1")).toEqual({ state: { count: 3 }, length: 4 });
+    });
+
+    it("ignores a snapshot that fails the schema", async () => {
+      await seedFour("c1");
+      await store.transaction((tx) =>
+        tx.writeSnapshot({ streamId: "c1", aggregateType: "counter", snapshotVersion: 1, streamVersion: 4, state: { count: "x" } }),
+      );
+      expect(await capture(snapCounter, "c1")).toEqual({ state: { count: 3 }, length: 4 });
+    });
+
+    it("writes once `every` events have accumulated since the last snapshot", async () => {
+      await decide(store, snapCounter, "c1", createCounter);
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      expect(await store.readSnapshot("c1", "counter")).toBeUndefined();
+
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      expect(await store.readSnapshot("c1", "counter")).toEqual({
+        streamId: "c1",
+        aggregateType: "counter",
+        snapshotVersion: 1,
+        streamVersion: 3,
+        state: { count: 2 },
+      });
+
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      expect(await store.readSnapshot("c1", "counter")).toMatchObject({ streamVersion: 3 });
+
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      expect(await store.readSnapshot("c1", "counter")).toMatchObject({ streamVersion: 6, state: { count: 5 } });
+
+      await decide(store, snapCounter, "c1", () => ({
+        emit: Array.from({ length: 4 }, () => ({ eventType: "counter.incremented" as const, payload: { by: 1 } })),
+        result: null,
+      }));
+      expect(await store.readSnapshot("c1", "counter")).toMatchObject({ streamVersion: 10, state: { count: 9 } });
+    });
+
+    it("still elides a no-op proposal on top of a snapshot", async () => {
+      const counter = makeCounter({ elideNoOps: true, every: 3 });
+      await decide(store, counter, "c1", createCounter);
+      await decide(store, counter, "c1", incrementCounter(1));
+      await decide(store, counter, "c1", incrementCounter(1));
+      const snapshot = await store.readSnapshot("c1", "counter");
+      expect(snapshot).toMatchObject({ streamVersion: 3 });
+      const position = await store.currentPosition();
+
+      expect(await decide(store, counter, "c1", incrementCounter(0))).toEqual({ appended: false, reason: "no-op" });
+      expect(await store.currentPosition()).toBe(position);
+      expect(await store.readSnapshot("c1", "counter")).toEqual(snapshot);
+    });
+
+    it("hands the full history to an aggregate without snapshot and writes none", async () => {
+      await decide(store, plainCounter, "c1", createCounter);
+      for (let i = 1; i <= 9; i++) await decide(store, plainCounter, "c1", incrementCounter(1));
+      expect((await capture(plainCounter, "c1")).length).toBe(10);
+      expect(await store.readSnapshot("c1", "counter")).toBeUndefined();
+    });
+
+    it("20 concurrent decides keep the stream gap-free and the snapshot coherent", async () => {
+      const counter = makeCounter({ every: 5 });
+      await decide(store, counter, "c1", createCounter);
+      await decide(store, counter, "c1", incrementCounter(1));
+      await decide(store, counter, "c1", incrementCounter(1));
+
+      await Promise.all(Array.from({ length: 20 }, () => decide(store, counter, "c1", incrementCounter(1))));
+
+      const rows = await store.readStream("c1");
+      expect(rows.map((row) => row.streamVersion)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
+      const snapshot = await store.readSnapshot("c1", "counter");
+      expect(snapshot?.streamVersion).toBe(20);
+      expect(snapshot?.state).toEqual(await fullFold("c1", 20));
+
+      const seen = await capture(counter, "c1");
+      expect(seen.length).toBe(3);
+      expect(seen.state).toEqual(await fullFold("c1"));
+    });
+
+    it("migrate() creates graven_snapshots on a database that lacks it", async () => {
+      await decide(store, snapCounter, "c1", createCounter);
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      await db.schema.dropTable("graven_snapshots").execute();
+
+      await store.migrate();
+
+      expect(await store.readStream("c1")).toHaveLength(2);
+      await decide(store, snapCounter, "c1", incrementCounter(1));
+      expect(await store.readSnapshot("c1", "counter")).toBeDefined();
+    });
+
+    it("a failing snapshot write is rolled back and warned about, and the decide still commits", async () => {
+      const rejecting = createSqlEventStore({ db, tables: { snapshots: "graven_snapshots_reject" } });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await rejecting.migrate();
+        await sql`alter table graven_snapshots_reject add constraint graven_snapshots_reject_never check (stream_version < 0)`.execute(db);
+        await decide(rejecting, snapCounter, "c1", createCounter);
+        await decide(rejecting, snapCounter, "c1", incrementCounter(1));
+        expect(await decide(rejecting, snapCounter, "c1", incrementCounter(1))).toMatchObject({ appended: true, version: 3 });
+
+        expect(await rejecting.readStream("c1")).toHaveLength(3);
+        expect(await rejecting.readSnapshot("c1", "counter")).toBeUndefined();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]?.[0]).toBe("graven: snapshot write failed for stream c1");
+      } finally {
+        warn.mockRestore();
+        await db.schema.dropTable("graven_snapshots_reject").ifExists().execute();
+      }
+    });
   });
 });
 

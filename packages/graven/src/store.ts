@@ -1,5 +1,5 @@
 import type { SealedStateWithEvents } from "./aggregate.js";
-import type { AppendRequest, AppendResult, StoredEvent } from "./types.js";
+import type { AppendRequest, AppendResult, StoredEvent, StreamSnapshot } from "./types.js";
 
 export type GlobalReadOptions = {
   readonly fromPosition: number; // exclusive: rows with global_position > fromPosition
@@ -44,6 +44,8 @@ export interface EventStore<W = void> {
   /** Outside a transaction, runs in one of its own. */
   append(request: AppendRequest): Promise<AppendResult>;
   readStream(streamId: string): Promise<readonly StoredEvent[]>;
+  readStreamAfter(streamId: string, afterVersion: number): Promise<readonly StoredEvent[]>; // rows with stream_version > afterVersion, in version order
+  readSnapshot(streamId: string, aggregateType: string): Promise<StreamSnapshot | undefined>; // undefined when absent or written for another aggregate type
   readGlobal(options: GlobalReadOptions): Promise<readonly StoredEvent[]>;
   readStreamIds(aggregateType: string): Promise<readonly string[]>;
   currentPosition(): Promise<number>;
@@ -67,6 +69,10 @@ export interface EventStoreTransaction<W = void> extends EventStore<W> {
   lockProjectionsExclusive(projectionNames: readonly string[]): Promise<void>;
   /** Row-lock a projector's checkpoint until this transaction ends; returns its position (0 when absent). */
   lockCheckpoint(projectorName: string): Promise<number>;
+  /** Upsert the stream's single snapshot row. Best effort: a failure that leaves the transaction
+   * usable is rolled back and reported, never thrown; one the database aborted the whole
+   * transaction for (deadlock, serialization failure) is rethrown so the store retries it. */
+  writeSnapshot(snapshot: StreamSnapshot): Promise<void>;
   /** A throw rolls back to the savepoint and rethrows; a return keeps its writes, and the savepoint may stay open until the transaction ends. */
   savepoint<T>(fn: () => Promise<T>): Promise<T>;
 }

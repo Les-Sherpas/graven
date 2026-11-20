@@ -42,6 +42,11 @@ const jsonText = z.string().transform((text, ctx): unknown => {
 const payloadColumn: z.ZodType<JsonValue, string> = jsonText.pipe(jsonValueSchema);
 const metadataColumn: z.ZodType<EventMetadata, string> = jsonText.pipe(eventMetadataSchema);
 
+export const snapshotRow: z.ZodType<
+  { snapshot_version: number; stream_version: number; state: JsonValue },
+  { snapshot_version: number | bigint | string; stream_version: number | bigint | string; state: string }
+> = z.object({ snapshot_version: dbInteger, stream_version: dbInteger, state: payloadColumn });
+
 function rejectTimestamp(message: string) {
   return (value: Date | string, ctx: z.core.$RefinementCtx): never => {
     ctx.issues.push({ code: "custom", message, input: value });
@@ -176,6 +181,16 @@ type Flavor = {
     query: InsertQueryBuilder<GravenDatabase, "graven_checkpoints", InsertResult>,
     set: { readonly position: number; readonly updated_at: Date | string },
   ) => InsertQueryBuilder<GravenDatabase, "graven_checkpoints", InsertResult>;
+  readonly upsertSnapshot: (
+    query: InsertQueryBuilder<GravenDatabase, "graven_snapshots", InsertResult>,
+    set: {
+      readonly aggregate_type: string;
+      readonly snapshot_version: number;
+      readonly stream_version: number;
+      readonly state: string;
+      readonly created_at: Date | string;
+    },
+  ) => InsertQueryBuilder<GravenDatabase, "graven_snapshots", InsertResult>;
   /** Advances the global position counter by `count` under its row lock; returns the value before. */
   readonly allocatePositions: <DB>(db: Kysely<DB>, builder: Kysely<GravenDatabase>, count: number) => Promise<number>;
   /** Statements, run in order, that insert `events` and set the stream's version. */
@@ -203,6 +218,7 @@ const postgres: Flavor = {
   },
   insertIfAbsent: postgresInsertIfAbsent,
   upsertCheckpoint: (query, set) => query.onConflict((oc) => oc.column("projector").doUpdateSet(set)),
+  upsertSnapshot: (query, set) => query.onConflict((oc) => oc.column("stream_id").doUpdateSet(set)),
   allocatePositions: postgresAllocatePositions,
   // A data-modifying `with` runs exactly once even though the insert never reads it.
   appendStatements: (builder, events, stream) => [
@@ -231,6 +247,7 @@ const mysql: Flavor = {
   },
   insertIfAbsent: mysqlInsertIfAbsent,
   upsertCheckpoint: (query, set) => query.onDuplicateKeyUpdate(set),
+  upsertSnapshot: (query, set) => query.onDuplicateKeyUpdate(set),
   allocatePositions: mysqlAllocatePositions,
   // No DML inside `with` on MySQL/MariaDB.
   appendStatements: (builder, events, stream) => [builder.insertInto("graven_events").values(events), updateStreamVersion(builder, stream)],

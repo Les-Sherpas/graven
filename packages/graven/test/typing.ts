@@ -16,6 +16,7 @@ const renamed = defineEvent({
 });
 
 type State = { name: string } | null;
+type Dated = { at: Date } | null;
 
 const widget = defineAggregate({
   type: "widget",
@@ -86,4 +87,40 @@ export const misuses = [
   // @ts-expect-error lockStream exists only on the handle `transaction` passes
   // oxlint-disable-next-line typescript/no-unsafe-return, typescript/no-unsafe-call
   () => createInMemoryStore().lockStream("s1"),
+  () =>
+    defineAggregate({
+      type: "snap-mismatch",
+      events: [created],
+      initialState: null,
+      evolve: (_state: State, event): State => ({ name: event.payload.name }),
+      snapshot: {
+        version: 1,
+        every: 10,
+        // @ts-expect-error a snapshot schema's output must be the aggregate's state
+        schema: z.object({ name: z.number() }).nullable(),
+      },
+    }),
+  () =>
+    defineAggregate({
+      type: "snap-dated",
+      events: [created],
+      initialState: null,
+      // @ts-expect-error a snapshot state must survive JSON: S falls back from the non-JSON `Dated`
+      evolve: (_state: Dated, event): Dated => ({ at: event.occurredAt }),
+      snapshot: {
+        version: 1,
+        every: 10,
+        // @ts-expect-error a snapshot state must survive JSON: Date is not a JsonValue
+        schema: z.object({ at: z.date() }).nullable(),
+      },
+    }),
+  // A valid snapshot compiles.
+  () =>
+    defineAggregate({
+      type: "snap-widget",
+      events: [created, renamed],
+      initialState: null,
+      evolve: (_state: State, event): State => ({ name: event.eventType === "widget.created" ? event.payload.name : event.payload.to }),
+      snapshot: { version: 1, every: 10, schema: z.object({ name: z.string() }).nullable() },
+    }),
 ];

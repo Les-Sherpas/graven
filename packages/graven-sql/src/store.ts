@@ -11,12 +11,13 @@ import type {
   Projection,
   ProjectionErrorHandler,
   StoredEvent,
+  StreamSnapshot,
 } from "@les-sherpas/graven";
 import { assertExpectedVersion, buildStoredEvents, defaultProjectionErrorHandler } from "@les-sherpas/graven";
 import dbErrors from "db-errors";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { z } from "zod";
-import { dbInteger, flavorOf, type Flavor } from "./dialect.js";
+import { dbInteger, flavorOf, snapshotRow, type Flavor } from "./dialect.js";
 import { execute, selectRows } from "./execute.js";
 import { migrateSchema } from "./migrate.js";
 import { createQueryBuilder, namesFor, POSITIONS_ROW_ID, streamVersionConstraint, type GravenDatabase } from "./schema.js";
@@ -105,6 +106,28 @@ abstract class SqlReader<DB> {
   async readStream(streamId: string): Promise<readonly StoredEvent[]> {
     const query = this.selectEvents().where("stream_id", "=", streamId);
     return selectRows(this.db, "graven_events", query.orderBy("stream_version"), this.shared.flavor.storedEventRow);
+  }
+
+  async readStreamAfter(streamId: string, afterVersion: number): Promise<readonly StoredEvent[]> {
+    const query = this.selectEvents().where("stream_id", "=", streamId).where("stream_version", ">", afterVersion);
+    return selectRows(this.db, "graven_events", query.orderBy("stream_version"), this.shared.flavor.storedEventRow);
+  }
+
+  async readSnapshot(streamId: string, aggregateType: string): Promise<StreamSnapshot | undefined> {
+    const { jsonTextType } = this.shared.flavor;
+    const rows = await selectRows(
+      this.db,
+      "graven_snapshots",
+      this.shared.builder
+        .selectFrom("graven_snapshots")
+        .select((eb) => ["snapshot_version", "stream_version", eb.cast<string>(eb.ref("state"), jsonTextType).as("state")])
+        .where("stream_id", "=", streamId)
+        .where("aggregate_type", "=", aggregateType),
+      snapshotRow,
+    );
+    const row = rows[0];
+    if (row === undefined) return undefined;
+    return { streamId, aggregateType, snapshotVersion: row.snapshot_version, streamVersion: row.stream_version, state: row.state };
   }
 
   async readGlobal(options: GlobalReadOptions): Promise<readonly StoredEvent[]> {
@@ -336,6 +359,31 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     const updatedAt = this.shared.flavor.writeTimestamp(this.shared.clock());
     const insert = this.shared.builder.insertInto("graven_checkpoints").values({ projector: projectorName, position, updated_at: updatedAt });
     await execute(this.db, this.shared.flavor.upsertCheckpoint(insert, { position, updated_at: updatedAt }));
+  }
+
+  /** Own savepoint rather than `this.savepoint`: a transient error must reach the retry loop as
+   * itself, not as the failure of a `rollback to savepoint` on an aborted transaction. */
+  async writeSnapshot(snapshot: StreamSnapshot): Promise<void> {
+    const set = {
+      aggregate_type: snapshot.aggregateType,
+      snapshot_version: snapshot.snapshotVersion,
+      stream_version: snapshot.streamVersion,
+      state: JSON.stringify(snapshot.state),
+      created_at: this.shared.flavor.writeTimestamp(this.shared.clock()),
+    };
+    const upsert = this.shared.flavor.upsertSnapshot(
+      this.shared.builder.insertInto("graven_snapshots").values({ stream_id: snapshot.streamId, ...set }),
+      set,
+    );
+    const name = sql.id(`graven_sp_${++this.savepointCounter}`);
+    await sql`savepoint ${name}`.execute(this.db);
+    try {
+      await execute(this.db, upsert);
+    } catch (error) {
+      if (isTransientTransactionError(error)) throw error;
+      await sql`rollback to savepoint ${name}`.execute(this.db);
+      console.warn(`graven: snapshot write failed for stream ${snapshot.streamId}`, error);
+    }
   }
 
   async transaction<T>(fn: (tx: EventStoreTransaction<Kysely<DB>>) => Promise<T>): Promise<T> {
