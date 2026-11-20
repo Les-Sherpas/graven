@@ -67,9 +67,7 @@ export async function rebuild<W>(
       wipes.push({ projection, wipe: projection.wipe });
     }
 
-    for (const projection of selected) {
-      await tx.lockProjectionExclusive(projection.name);
-    }
+    await tx.lockProjectionsExclusive(selected.map((p) => p.name));
 
     for (const { wipe } of wipes) {
       await wipe(tx.writer);

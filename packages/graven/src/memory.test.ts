@@ -423,15 +423,15 @@ describe("createInMemoryStore", () => {
     const order: string[] = [];
     const { promise: upgraded, resolve: markUpgraded } = Promise.withResolvers<void>();
     const holder = store.transaction(async (tx) => {
-      await tx.lockProjectionShared("p");
-      await tx.lockProjectionExclusive("p");
+      await tx.lockProjectionsShared(["p"]);
+      await tx.lockProjectionsExclusive(["p"]);
       markUpgraded();
       await new Promise((resolve) => setTimeout(resolve, 20));
       order.push("holder-commits");
     });
     await upgraded;
     const reader = store.transaction(async (tx) => {
-      await tx.lockProjectionShared("p");
+      await tx.lockProjectionsShared(["p"]);
       order.push("reader-locked");
     });
     await Promise.all([holder, reader]);

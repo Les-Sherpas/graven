@@ -160,12 +160,12 @@ class InMemoryTransaction<T extends object> extends InMemoryReader<T> implements
     this.releases.push(release);
   }
 
-  async lockProjectionShared(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "shared");
+  async lockProjectionsShared(projectionNames: readonly string[]): Promise<void> {
+    for (const name of [...new Set(projectionNames)].sort()) await this.lockProjection(name, "shared");
   }
 
-  async lockProjectionExclusive(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "exclusive");
+  async lockProjectionsExclusive(projectionNames: readonly string[]): Promise<void> {
+    for (const name of [...new Set(projectionNames)].sort()) await this.lockProjection(name, "exclusive");
   }
 
   private async lockProjection(projectionName: string, mode: LockMode): Promise<void> {

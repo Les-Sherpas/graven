@@ -213,10 +213,14 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     this.lockedStreamVersions.set(streamId, rows[0]?.version ?? 0);
   }
 
-  private async lockProjection(projectionName: string, mode: LockMode): Promise<void> {
-    const key = `graven:projection:${projectionName}`;
+  /** Same order as `lockOrCreate`: lock first, insert only the missing rows, then lock again. */
+  private async lockProjections(projectionNames: readonly string[], mode: LockMode): Promise<void> {
+    const keys = [...new Set(projectionNames)].map((name) => `graven:projection:${name}`);
+    if (keys.length === 0) return;
+    // Ordered by key in one statement, so every decide and rebuild locks the same rows in the
+    // same (collation) order.
     const select = () => {
-      const query = this.shared.builder.selectFrom("graven_locks").select("lock_key").where("lock_key", "=", key);
+      const query = this.shared.builder.selectFrom("graven_locks").select("lock_key").where("lock_key", "in", keys).orderBy("lock_key");
       return selectRows(
         this.db,
         "graven_locks",
@@ -224,18 +228,26 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
         z.object({ lock_key: z.string() }),
       );
     };
-    const create = () =>
-      execute(this.db, this.shared.flavor.insertIfAbsent(this.shared.builder.insertInto("graven_locks").values({ lock_key: key }), "lock_key"));
 
-    await this.lockOrCreate(select, create);
+    const rows = await select();
+    if (rows.length === keys.length) return;
+    const present = new Set(rows.map((row) => row.lock_key));
+    await execute(
+      this.db,
+      this.shared.flavor.insertIfAbsent(
+        this.shared.builder.insertInto("graven_locks").values(keys.filter((key) => !present.has(key)).map((lock_key) => ({ lock_key }))),
+        "lock_key",
+      ),
+    );
+    await select();
   }
 
-  async lockProjectionShared(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "shared");
+  async lockProjectionsShared(projectionNames: readonly string[]): Promise<void> {
+    await this.lockProjections(projectionNames, "shared");
   }
 
-  async lockProjectionExclusive(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "exclusive");
+  async lockProjectionsExclusive(projectionNames: readonly string[]): Promise<void> {
+    await this.lockProjections(projectionNames, "exclusive");
   }
 
   async lockCheckpoint(projectorName: string): Promise<number> {

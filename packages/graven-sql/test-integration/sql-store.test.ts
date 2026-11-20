@@ -46,7 +46,7 @@ const cases = [
     name: "postgres (pg)",
     db: pgDb,
     truncate: () => sql`truncate ${sql.join(TABLES.map((t) => sql.table(t)))}`.execute(pgDb),
-    decideStatements: { one: 10, two: 13 },
+    decideStatements: { one: 10, two: 12 },
     positionStatements: 2,
   },
   {
@@ -55,7 +55,7 @@ const cases = [
     truncate: async () => {
       for (const t of TABLES) await mysqlDb.deleteFrom(t).execute();
     },
-    decideStatements: { one: 10, two: 13 },
+    decideStatements: { one: 10, two: 12 },
     positionStatements: 1,
   },
 ];
@@ -296,6 +296,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
       expect(sent.filter((s) => s.includes("graven_positions"))).toHaveLength(positionStatements);
       expect(sent.filter((s) => s.startsWith("update") && s.includes("graven_streams"))).toHaveLength(name.startsWith("postgres") ? 0 : 1);
       expect(sent.filter((s) => s.startsWith("release savepoint"))).toHaveLength(0);
+      expect(sent.filter((s) => s.includes(" for share") || s.includes("lock in share mode"))).toHaveLength(1);
     }
   });
 
@@ -310,6 +311,15 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
     expect(await scratchRow("row:counted_a:w1:1")).toBeDefined();
     expect(await scratchRow("row:fail:w1:1")).toBeUndefined();
     expect((await store.readStream("w1")).length).toBe(1);
+  });
+
+  it("lockProjectionsShared creates missing lock rows next to existing ones", async () => {
+    await db.insertInto("graven_locks").values({ lock_key: "graven:projection:a" }).execute();
+
+    await store.transaction((tx) => tx.lockProjectionsShared(["b", "a", "a"]));
+
+    expect(await scratchRow("graven:projection:a")).toBeDefined();
+    expect(await scratchRow("graven:projection:b")).toBeDefined();
   });
 
   it("decide rejects with ProjectionAggregateMismatchError when a projection was built over a different aggregate object", async () => {
@@ -440,7 +450,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
     const { promise: releaseDecide, resolve: letDecideCommit } = Promise.withResolvers<void>();
 
     const deciding = store.transaction(async (tx) => {
-      await tx.lockProjectionShared("widgets");
+      await tx.lockProjectionsShared(["widgets"]);
       await tx.append({
         streamId: "s1",
         aggregateType: "widget",
@@ -456,7 +466,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideState
     await decideHolds;
 
     const rebuilding = store.transaction(async (tx) => {
-      await tx.lockProjectionExclusive("widgets");
+      await tx.lockProjectionsExclusive(["widgets"]);
       order.push("rebuild-locked");
       await tx.writer.deleteFrom("graven_locks").where("lock_key", "=", "row:s1").execute();
       if ((await tx.readStream("s1")).length > 0) {
