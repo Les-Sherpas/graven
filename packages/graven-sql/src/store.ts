@@ -261,21 +261,6 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     return rows[0]?.position ?? 0;
   }
 
-  private async allocatePositions(count: number): Promise<number> {
-    const positionRows = await selectRows(
-      this.db,
-      "graven_positions",
-      this.shared.builder.selectFrom("graven_positions").select("position").where("id", "=", POSITIONS_ROW_ID).forUpdate(),
-      z.object({ position: dbInteger }),
-    );
-    const basePosition = positionRows[0]?.position ?? 0;
-    await execute(
-      this.db,
-      this.shared.builder.updateTable("graven_positions").set({ position: basePosition + count }).where("id", "=", POSITIONS_ROW_ID),
-    );
-    return basePosition;
-  }
-
   private async insertEvents(request: AppendRequest, stored: readonly StoredEvent[], currentVersion: number): Promise<void> {
     const { writeTimestamp } = this.shared.flavor;
     try {
@@ -324,7 +309,7 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
       return { newVersion: currentVersion, stored: [] };
     }
 
-    const basePosition = await this.allocatePositions(request.events.length);
+    const basePosition = await this.shared.flavor.allocatePositions(this.db, this.shared.builder, request.events.length);
     const stored = buildStoredEvents(request, basePosition, currentVersion, this.shared.clock());
 
     await this.insertEvents(request, stored, currentVersion);
