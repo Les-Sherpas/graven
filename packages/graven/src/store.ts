@@ -61,12 +61,12 @@ export interface EventStore<W = void> {
 export interface EventStoreTransaction<W = void> extends EventStore<W> {
   /** Serialise every other lockStream/append on this stream until this transaction ends. */
   lockStream(streamId: string): Promise<void>;
-  /** Shared maintenance lock for a projection, so a rebuild (exclusive) cannot overlap it. */
-  lockProjectionShared(projectionName: string): Promise<void>;
-  /** Exclusive counterpart, taken by `rebuild`; upgrades a shared lock this transaction holds. */
-  lockProjectionExclusive(projectionName: string): Promise<void>;
+  /** Shared maintenance locks for these projections, so a rebuild (exclusive) cannot overlap them. Empty: no-op. */
+  lockProjectionsShared(projectionNames: readonly string[]): Promise<void>;
+  /** Exclusive counterpart, taken by `rebuild`; upgrades shared locks this transaction holds. Empty: no-op. */
+  lockProjectionsExclusive(projectionNames: readonly string[]): Promise<void>;
   /** Row-lock a projector's checkpoint until this transaction ends; returns its position (0 when absent). */
   lockCheckpoint(projectorName: string): Promise<number>;
-  /** A throw rolls the savepoint back and rethrows; a return releases it. */
+  /** A throw rolls back to the savepoint and rethrows; a return keeps its writes, and the savepoint may stay open until the transaction ends. */
   savepoint<T>(fn: () => Promise<T>): Promise<T>;
 }

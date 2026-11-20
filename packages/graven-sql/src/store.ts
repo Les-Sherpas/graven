@@ -213,10 +213,14 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     this.lockedStreamVersions.set(streamId, rows[0]?.version ?? 0);
   }
 
-  private async lockProjection(projectionName: string, mode: LockMode): Promise<void> {
-    const key = `graven:projection:${projectionName}`;
+  /** Same order as `lockOrCreate`: lock first, insert only the missing rows, then lock again. */
+  private async lockProjections(projectionNames: readonly string[], mode: LockMode): Promise<void> {
+    const keys = [...new Set(projectionNames)].map((name) => `graven:projection:${name}`);
+    if (keys.length === 0) return;
+    // Ordered by key in one statement, so every decide and rebuild locks the same rows in the
+    // same (collation) order.
     const select = () => {
-      const query = this.shared.builder.selectFrom("graven_locks").select("lock_key").where("lock_key", "=", key);
+      const query = this.shared.builder.selectFrom("graven_locks").select("lock_key").where("lock_key", "in", keys).orderBy("lock_key");
       return selectRows(
         this.db,
         "graven_locks",
@@ -224,18 +228,26 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
         z.object({ lock_key: z.string() }),
       );
     };
-    const create = () =>
-      execute(this.db, this.shared.flavor.insertIfAbsent(this.shared.builder.insertInto("graven_locks").values({ lock_key: key }), "lock_key"));
 
-    await this.lockOrCreate(select, create);
+    const rows = await select();
+    if (rows.length === keys.length) return;
+    const present = new Set(rows.map((row) => row.lock_key));
+    await execute(
+      this.db,
+      this.shared.flavor.insertIfAbsent(
+        this.shared.builder.insertInto("graven_locks").values(keys.filter((key) => !present.has(key)).map((lock_key) => ({ lock_key }))),
+        "lock_key",
+      ),
+    );
+    await select();
   }
 
-  async lockProjectionShared(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "shared");
+  async lockProjectionsShared(projectionNames: readonly string[]): Promise<void> {
+    await this.lockProjections(projectionNames, "shared");
   }
 
-  async lockProjectionExclusive(projectionName: string): Promise<void> {
-    await this.lockProjection(projectionName, "exclusive");
+  async lockProjectionsExclusive(projectionNames: readonly string[]): Promise<void> {
+    await this.lockProjections(projectionNames, "exclusive");
   }
 
   async lockCheckpoint(projectorName: string): Promise<number> {
@@ -261,42 +273,28 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     return rows[0]?.position ?? 0;
   }
 
-  private async allocatePositions(count: number): Promise<number> {
-    const positionRows = await selectRows(
-      this.db,
-      "graven_positions",
-      this.shared.builder.selectFrom("graven_positions").select("position").where("id", "=", POSITIONS_ROW_ID).forUpdate(),
-      z.object({ position: dbInteger }),
-    );
-    const basePosition = positionRows[0]?.position ?? 0;
-    await execute(
-      this.db,
-      this.shared.builder.updateTable("graven_positions").set({ position: basePosition + count }).where("id", "=", POSITIONS_ROW_ID),
-    );
-    return basePosition;
-  }
-
-  private async insertEvents(request: AppendRequest, stored: readonly StoredEvent[], currentVersion: number): Promise<void> {
+  private async insertEvents(request: AppendRequest, stored: readonly StoredEvent[], currentVersion: number, newVersion: number): Promise<void> {
     const { writeTimestamp } = this.shared.flavor;
+    const rows = stored.map((row) => ({
+      global_position: row.globalPosition,
+      stream_id: row.streamId,
+      stream_version: row.streamVersion,
+      aggregate_type: row.aggregateType,
+      event_id: row.eventId,
+      event_type: row.event.eventType,
+      event_revision: row.eventRevision,
+      payload: JSON.stringify(row.event.payload),
+      metadata: JSON.stringify(row.metadata),
+      occurred_at: writeTimestamp(row.event.occurredAt),
+      recorded_at: writeTimestamp(row.recordedAt),
+    }));
+    const statements = this.shared.flavor.appendStatements(this.shared.builder, rows, {
+      streamId: request.streamId,
+      version: newVersion,
+      updatedAt: writeTimestamp(this.shared.clock()),
+    });
     try {
-      await execute(
-        this.db,
-        this.shared.builder.insertInto("graven_events").values(
-          stored.map((row) => ({
-            global_position: row.globalPosition,
-            stream_id: row.streamId,
-            stream_version: row.streamVersion,
-            aggregate_type: row.aggregateType,
-            event_id: row.eventId,
-            event_type: row.event.eventType,
-            event_revision: row.eventRevision,
-            payload: JSON.stringify(row.event.payload),
-            metadata: JSON.stringify(row.metadata),
-            occurred_at: writeTimestamp(row.event.occurredAt),
-            recorded_at: writeTimestamp(row.recordedAt),
-          })),
-        ),
-      );
+      for (const statement of statements) await execute(this.db, statement);
     } catch (error) {
       this.translateInsertError(error, request, currentVersion);
     }
@@ -324,19 +322,11 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
       return { newVersion: currentVersion, stored: [] };
     }
 
-    const basePosition = await this.allocatePositions(request.events.length);
+    const basePosition = await this.shared.flavor.allocatePositions(this.db, this.shared.builder, request.events.length);
     const stored = buildStoredEvents(request, basePosition, currentVersion, this.shared.clock());
 
-    await this.insertEvents(request, stored, currentVersion);
-
     const newVersion = currentVersion + request.events.length;
-    await execute(
-      this.db,
-      this.shared.builder
-        .updateTable("graven_streams")
-        .set({ version: newVersion, updated_at: this.shared.flavor.writeTimestamp(this.shared.clock()) })
-        .where("stream_id", "=", request.streamId),
-    );
+    await this.insertEvents(request, stored, currentVersion, newVersion);
     this.lockedStreamVersions.set(request.streamId, newVersion);
 
     return { newVersion, stored };
@@ -359,9 +349,7 @@ class SqlTransaction<DB> extends SqlReader<DB> implements EventStoreTransaction<
     const versions = new Map(this.lockedStreamVersions);
     await sql`savepoint ${name}`.execute(this.db);
     try {
-      const result = await fn();
-      await sql`release savepoint ${name}`.execute(this.db);
-      return result;
+      return await fn();
     } catch (error) {
       await sql`rollback to savepoint ${name}`.execute(this.db);
       this.lockedStreamVersions.clear();

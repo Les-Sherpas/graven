@@ -12,13 +12,17 @@ import {
   PostgresQueryCompiler,
   sql,
   type Dialect,
+  type InsertObject,
   type InsertQueryBuilder,
   type InsertResult,
   type Kysely,
+  type QueryCreator,
   type RawBuilder,
+  type RootOperationNode,
 } from "kysely";
 import { z } from "zod";
-import type { GravenDatabase, GravenTable } from "./schema.js";
+import { execute, selectRows } from "./execute.js";
+import { POSITIONS_ROW_ID, type GravenDatabase, type GravenTable } from "./schema.js";
 
 export const dbInteger: z.ZodType<number, number | bigint | string> = z.union([
   z.int(),
@@ -118,6 +122,37 @@ function mysqlInsertIfAbsent<TB extends GravenTable, O>(
   return query.ignore();
 }
 
+async function postgresAllocatePositions<DB>(db: Kysely<DB>, builder: Kysely<GravenDatabase>, count: number): Promise<number> {
+  const rows = await selectRows(
+    db,
+    "graven_positions",
+    builder.selectFrom("graven_positions").select("position").where("id", "=", POSITIONS_ROW_ID).forUpdate(),
+    z.object({ position: dbInteger }),
+  );
+  const base = rows[0]?.position ?? 0;
+  await execute(db, builder.updateTable("graven_positions").set({ position: base + count }).where("id", "=", POSITIONS_ROW_ID));
+  return base;
+}
+
+type StreamVersion = { readonly streamId: string; readonly version: number; readonly updatedAt: Date | string };
+
+function updateStreamVersion(db: QueryCreator<GravenDatabase>, stream: StreamVersion) {
+  return db.updateTable("graven_streams").set({ version: stream.version, updated_at: stream.updatedAt }).where("stream_id", "=", stream.streamId);
+}
+
+async function mysqlAllocatePositions<DB>(db: Kysely<DB>, builder: Kysely<GravenDatabase>, count: number): Promise<number> {
+  // No `update … returning` here: `last_insert_id(expr)` hands the new value back in the OK packet.
+  // It also becomes this connection's `last_insert_id()` until its next auto-increment insert.
+  const result = await execute(
+    db,
+    builder
+      .updateTable("graven_positions")
+      .set({ position: sql<number>`last_insert_id(${sql.ref("position")} + ${count})` })
+      .where("id", "=", POSITIONS_ROW_ID),
+  );
+  return result.insertId === undefined ? 0 : Number(result.insertId) - count;
+}
+
 /** What differs between the two databases once Kysely has compiled the query. */
 type Flavor = {
   readonly keyType: "text" | "varchar(255)";
@@ -141,6 +176,14 @@ type Flavor = {
     query: InsertQueryBuilder<GravenDatabase, "graven_checkpoints", InsertResult>,
     set: { readonly position: number; readonly updated_at: Date | string },
   ) => InsertQueryBuilder<GravenDatabase, "graven_checkpoints", InsertResult>;
+  /** Advances the global position counter by `count` under its row lock; returns the value before. */
+  readonly allocatePositions: <DB>(db: Kysely<DB>, builder: Kysely<GravenDatabase>, count: number) => Promise<number>;
+  /** Statements, run in order, that insert `events` and set the stream's version. */
+  readonly appendStatements: (
+    builder: Kysely<GravenDatabase>,
+    events: readonly InsertObject<GravenDatabase, "graven_events">[],
+    stream: StreamVersion,
+  ) => readonly { toOperationNode(): RootOperationNode }[];
 };
 
 const postgres: Flavor = {
@@ -160,6 +203,11 @@ const postgres: Flavor = {
   },
   insertIfAbsent: postgresInsertIfAbsent,
   upsertCheckpoint: (query, set) => query.onConflict((oc) => oc.column("projector").doUpdateSet(set)),
+  allocatePositions: postgresAllocatePositions,
+  // A data-modifying `with` runs exactly once even though the insert never reads it.
+  appendStatements: (builder, events, stream) => [
+    builder.with("stream_version", (db) => updateStreamVersion(db, stream).returning("stream_id")).insertInto("graven_events").values(events),
+  ],
 };
 
 // `datetime(3)` carries no zone, and mysql2 converts through the pool's `timezone` option; binding
@@ -183,6 +231,9 @@ const mysql: Flavor = {
   },
   insertIfAbsent: mysqlInsertIfAbsent,
   upsertCheckpoint: (query, set) => query.onDuplicateKeyUpdate(set),
+  allocatePositions: mysqlAllocatePositions,
+  // No DML inside `with` on MySQL/MariaDB.
+  appendStatements: (builder, events, stream) => [builder.insertInto("graven_events").values(events), updateStreamVersion(builder, stream)],
 };
 
 export function flavorOf<DB>(db: Kysely<DB>): Flavor {

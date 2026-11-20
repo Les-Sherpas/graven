@@ -126,9 +126,7 @@ async function attemptDecide<S, C extends EventFamilies, R, W>(
 ): Promise<DecideResult<R>> {
   return store.transaction(async (tx) => {
     const matchingProjections = inlineProjectionsFor(tx, aggregate, attempt.runInlineProjections);
-    for (const projection of matchingProjections) {
-      await tx.lockProjectionShared(projection.name);
-    }
+    await tx.lockProjectionsShared(matchingProjections.map((p) => p.name));
     await tx.lockStream(streamId);
 
     const existing = await tx.readStream(streamId);

@@ -250,7 +250,7 @@ describe("rebuild", () => {
 
     const shared = (name: string) =>
       store.transaction(async (tx) => {
-        await tx.lockProjectionShared("widgets");
+        await tx.lockProjectionsShared(["widgets"]);
         log.push(`${name}-held`);
         if (++held === 2) markBothHeld();
         await release;
@@ -261,7 +261,7 @@ describe("rebuild", () => {
     await bothHeld;
 
     const exclusive = store.transaction(async (tx) => {
-      await tx.lockProjectionExclusive("widgets");
+      await tx.lockProjectionsExclusive(["widgets"]);
       log.push("exclusive-held");
     });
     await new Promise((resolve) => setTimeout(resolve, 10));

@@ -14,7 +14,7 @@ import {
   runProjector,
 } from "@les-sherpas/graven";
 import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@les-sherpas/graven-sql";
-import { Kysely, MysqlDialect, PostgresDialect, sql } from "kysely";
+import { Kysely, MysqlDialect, PostgresDialect, sql, type LogEvent } from "kysely";
 import mysql2 from "mysql2";
 import pg from "pg";
 
@@ -30,9 +30,14 @@ if (!MYSQL_URL) {
 
 type TestDatabase = GravenDatabase & { widgets_read: { id: string; name: string } };
 
-const pgDb = new Kysely<TestDatabase>({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: POSTGRES_URL }) }) });
+let trace: string[] | null = null;
+const log = (event: LogEvent) => {
+  trace?.push(event.query.sql);
+};
+
+const pgDb = new Kysely<TestDatabase>({ dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: POSTGRES_URL }) }), log });
 // No `timezone` option: the store must keep `occurred_at` right whatever the pool converts.
-const mysqlDb = new Kysely<TestDatabase>({ dialect: new MysqlDialect({ pool: mysql2.createPool({ uri: MYSQL_URL }) }) });
+const mysqlDb = new Kysely<TestDatabase>({ dialect: new MysqlDialect({ pool: mysql2.createPool({ uri: MYSQL_URL }) }), log });
 
 const TABLES = ["graven_events", "graven_streams", "graven_checkpoints", "graven_locks"] as const satisfies readonly (keyof GravenDatabase)[];
 
@@ -41,6 +46,8 @@ const cases = [
     name: "postgres (pg)",
     db: pgDb,
     truncate: () => sql`truncate ${sql.join(TABLES.map((t) => sql.table(t)))}`.execute(pgDb),
+    decideStatements: { one: 10, two: 12 },
+    positionStatements: 2,
   },
   {
     name: "mariadb (mysql2)",
@@ -48,10 +55,12 @@ const cases = [
     truncate: async () => {
       for (const t of TABLES) await mysqlDb.deleteFrom(t).execute();
     },
+    decideStatements: { one: 10, two: 12 },
+    positionStatements: 1,
   },
 ];
 
-describe.each(cases)("SqlEventStore ($name)", ({ db, truncate }) => {
+describe.each(cases)("SqlEventStore ($name)", ({ name, db, truncate, decideStatements, positionStatements }) => {
   let store: SqlEventStore<TestDatabase>;
 
   beforeEach(async () => {
@@ -67,6 +76,16 @@ describe.each(cases)("SqlEventStore ($name)", ({ db, truncate }) => {
 
   const scratchRow = (key: string) =>
     db.selectFrom("graven_locks").select("lock_key").where("lock_key", "=", key).executeTakeFirst();
+
+  async function traced(run: () => Promise<unknown>): Promise<string[]> {
+    trace = [];
+    try {
+      await run();
+      return trace;
+    } finally {
+      trace = null;
+    }
+  }
 
   it("migrate() twice in a row is a no-op the second time", async () => {
     await store.migrate();
@@ -247,6 +266,62 @@ describe.each(cases)("SqlEventStore ($name)", ({ db, truncate }) => {
     await db.schema.dropTable("widgets_read").execute();
   });
 
+  const countedEvent = defineEvent({ eventType: "widget.created" as const, latestRevision: 1, latest: z.object({ name: z.string() }) });
+  const countedWidget = defineAggregate({
+    type: "widget",
+    events: [countedEvent],
+    initialState: null,
+    evolve: (_state: { name: string } | null, e): { name: string } => ({ name: e.payload.name }),
+  });
+  const counted = (projectionName: string, after: () => void = () => {}) =>
+    defineProjection<{ name: string } | null, readonly [typeof countedEvent], Kysely<TestDatabase>>({
+      name: projectionName,
+      aggregate: countedWidget,
+      apply: async ({ streamId, version, writer }) => {
+        await writer.insertInto("graven_locks").values({ lock_key: `row:${projectionName}:${streamId}:${version}` }).execute();
+        after();
+      },
+    });
+  const emitCreated = () => ({ emit: [{ eventType: "widget.created" as const, payload: { name: "a" } }], result: null });
+
+  it("a warm decide sends the expected statements", async () => {
+    const projections = [counted("counted_a"), counted("counted_b")];
+
+    for (const n of [1, 2]) {
+      const projected = createSqlEventStore({ db, projections: projections.slice(0, n) });
+      await decide(projected, countedWidget, `w${n}`, emitCreated);
+      const sent = await traced(() => decide(projected, countedWidget, `w${n}`, emitCreated));
+
+      expect(sent).toHaveLength(n === 1 ? decideStatements.one : decideStatements.two);
+      expect(sent.filter((s) => s.includes("graven_positions"))).toHaveLength(positionStatements);
+      expect(sent.filter((s) => s.startsWith("update") && s.includes("graven_streams"))).toHaveLength(name.startsWith("postgres") ? 0 : 1);
+      expect(sent.filter((s) => s.startsWith("release savepoint"))).toHaveLength(0);
+      expect(sent.filter((s) => s.includes(" for share") || s.includes("lock in share mode"))).toHaveLength(1);
+    }
+  });
+
+  it("an earlier projection's writes survive a later projection's failure", async () => {
+    const failing = counted("fail", () => {
+      throw new Error("boom");
+    });
+    const projected = createSqlEventStore({ db, projections: [counted("counted_a"), failing], onProjectionError: () => {} });
+
+    await decide(projected, countedWidget, "w1", emitCreated);
+
+    expect(await scratchRow("row:counted_a:w1:1")).toBeDefined();
+    expect(await scratchRow("row:fail:w1:1")).toBeUndefined();
+    expect((await store.readStream("w1")).length).toBe(1);
+  });
+
+  it("lockProjectionsShared creates missing lock rows next to existing ones", async () => {
+    await db.insertInto("graven_locks").values({ lock_key: "graven:projection:a" }).execute();
+
+    await store.transaction((tx) => tx.lockProjectionsShared(["b", "a", "a"]));
+
+    expect(await scratchRow("graven:projection:a")).toBeDefined();
+    expect(await scratchRow("graven:projection:b")).toBeDefined();
+  });
+
   it("decide rejects with ProjectionAggregateMismatchError when a projection was built over a different aggregate object", async () => {
     const created = defineEvent({ eventType: "widget.created" as const, latestRevision: 1, latest: z.object({ name: z.string() }) });
     function makeWidget() {
@@ -375,7 +450,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ db, truncate }) => {
     const { promise: releaseDecide, resolve: letDecideCommit } = Promise.withResolvers<void>();
 
     const deciding = store.transaction(async (tx) => {
-      await tx.lockProjectionShared("widgets");
+      await tx.lockProjectionsShared(["widgets"]);
       await tx.append({
         streamId: "s1",
         aggregateType: "widget",
@@ -391,7 +466,7 @@ describe.each(cases)("SqlEventStore ($name)", ({ db, truncate }) => {
     await decideHolds;
 
     const rebuilding = store.transaction(async (tx) => {
-      await tx.lockProjectionExclusive("widgets");
+      await tx.lockProjectionsExclusive(["widgets"]);
       order.push("rebuild-locked");
       await tx.writer.deleteFrom("graven_locks").where("lock_key", "=", "row:s1").execute();
       if ((await tx.readStream("s1")).length > 0) {
