@@ -22,7 +22,7 @@
     },
     "packages/graven": {
       "name": "@spare-cycles/graven",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@esfx/async-readerwriterlock": "^1.0.0",
         "async-mutex": "^0.5.0",
@@ -33,7 +33,7 @@
     },
     "packages/graven-sql": {
       "name": "@spare-cycles/graven-sql",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@date-fns/utc": "^2.1.1",
         "@spare-cycles/graven": "workspace:*",
@@ -92,10 +92,6 @@
     "@clack/prompts": ["@clack/prompts@1.8.1", "", { "dependencies": { "@clack/core": "1.5.1", "fast-string-width": "^3.0.2", "fast-wrap-ansi": "^0.2.0", "sisteransi": "^1.0.5" } }, "sha512-dlT1m5e/0yUL0kRNcQn7yGLVThkgbB0Ga/1AmfDDC/8ik6AIiSf2QLQO2zPYvefsHP0aFgxO93cVLCCfDp7kzQ=="],
 
     "@date-fns/utc": ["@date-fns/utc@2.1.1", "", {}, "sha512-SlJDfG6RPeEX8wEVv6ZB3kak4MmbtyiI2qX/5zuKdordbrhB/iaJ58GVMZgJ6P1sJaM1gMgENFYYeg1JWrCFrA=="],
-
-    "@spare-cycles/graven": ["@spare-cycles/graven@workspace:packages/graven"],
-
-    "@spare-cycles/graven-sql": ["@spare-cycles/graven-sql@workspace:packages/graven-sql"],
 
     "@esfx/async-lockable": ["@esfx/async-lockable@1.0.0", "", { "dependencies": { "@esfx/cancelable": "^1.0.0", "@esfx/disposable": "^1.0.0" } }, "sha512-MQoJKY9ityrO3W0DImrZn7jUJZ5mQBXUWsMH+baHz0YwdGXF36i1KPuxb5v1NG0gZkER3Sxr4jXQKeGDQNX6Xw=="],
 
@@ -204,6 +200,10 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.2.10", "", { "os": "win32", "cpu": "x64" }, "sha512-5FQFGgah17YeMtG1Yd5a+rMxQpTksyNXxRtKz06FVTaQw3RKYUJQbUoKk0/5jrXBpDo+7makNP7UHA2LQyH64A=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
+
+    "@spare-cycles/graven": ["@spare-cycles/graven@workspace:packages/graven"],
+
+    "@spare-cycles/graven-sql": ["@spare-cycles/graven-sql@workspace:packages/graven-sql"],
 
     "@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
 
