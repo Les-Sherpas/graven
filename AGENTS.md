@@ -41,9 +41,9 @@ Update the package list in all of:
 - the new package's `tsconfig.json` `paths`
 
 ## Key Conventions
-- Cross-package imports use `@ephasme/<name>`, never relative paths into a sibling.
+- Cross-package imports use `@spare-cycles/<name>`, never relative paths into a sibling.
 - Sibling deps are `"workspace:*"` in `dependencies`; `kysely` and `zod` are `peerDependencies`.
-- `scripts/build.ts` MUST keep `--external '@ephasme/*'` on both bundles; without it siblings get inlined and `instanceof` breaks across packages.
+- `scripts/build.ts` MUST keep `--external '@spare-cycles/*'` on both bundles; without it siblings get inlined and `instanceof` breaks across packages.
 - Postgres/MySQL branching lives only in `packages/graven-sql/src/dialect.ts`; other `graven-sql` files stay dialect-agnostic.
 
 ## Release

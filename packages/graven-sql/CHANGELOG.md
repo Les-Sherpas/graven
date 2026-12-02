@@ -1,4 +1,4 @@
-# @les-sherpas/graven-sql
+# @spare-cycles/graven-sql
 
 ## 0.4.0
 

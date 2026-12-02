@@ -21,7 +21,7 @@
       },
     },
     "packages/graven": {
-      "name": "@ephasme/graven",
+      "name": "@spare-cycles/graven",
       "version": "0.4.0",
       "dependencies": {
         "@esfx/async-readerwriterlock": "^1.0.0",
@@ -32,11 +32,11 @@
       },
     },
     "packages/graven-sql": {
-      "name": "@ephasme/graven-sql",
+      "name": "@spare-cycles/graven-sql",
       "version": "0.4.0",
       "dependencies": {
         "@date-fns/utc": "^2.1.1",
-        "@ephasme/graven": "workspace:*",
+        "@spare-cycles/graven": "workspace:*",
         "date-fns": "^4.4.0",
         "db-errors": "^0.2.3",
       },
@@ -93,9 +93,9 @@
 
     "@date-fns/utc": ["@date-fns/utc@2.1.1", "", {}, "sha512-SlJDfG6RPeEX8wEVv6ZB3kak4MmbtyiI2qX/5zuKdordbrhB/iaJ58GVMZgJ6P1sJaM1gMgENFYYeg1JWrCFrA=="],
 
-    "@ephasme/graven": ["@ephasme/graven@workspace:packages/graven"],
+    "@spare-cycles/graven": ["@spare-cycles/graven@workspace:packages/graven"],
 
-    "@ephasme/graven-sql": ["@ephasme/graven-sql@workspace:packages/graven-sql"],
+    "@spare-cycles/graven-sql": ["@spare-cycles/graven-sql@workspace:packages/graven-sql"],
 
     "@esfx/async-lockable": ["@esfx/async-lockable@1.0.0", "", { "dependencies": { "@esfx/cancelable": "^1.0.0", "@esfx/disposable": "^1.0.0" } }, "sha512-MQoJKY9ityrO3W0DImrZn7jUJZ5mQBXUWsMH+baHz0YwdGXF36i1KPuxb5v1NG0gZkER3Sxr4jXQKeGDQNX6Xw=="],
 

@@ -1,5 +1,5 @@
 {
-  "name": "@ephasme/graven-sql",
+  "name": "@spare-cycles/graven-sql",
   "version": "0.4.0",
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@ephasme/graven": "workspace:*",
+    "@spare-cycles/graven": "workspace:*",
     "@date-fns/utc": "^2.1.1",
     "date-fns": "^4.4.0",
     "db-errors": "^0.2.3"
@@ -35,8 +35,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Ephasme/graven.git",
+    "url": "git+https://github.com/spare-cycles/graven.git",
     "directory": "packages/graven-sql"
   },
-  "description": "Postgres and MySQL/MariaDB event store for @ephasme/graven, on Kysely."
+  "description": "Postgres and MySQL/MariaDB event store for @spare-cycles/graven, on Kysely."
 }

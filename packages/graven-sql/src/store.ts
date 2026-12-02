@@ -1,7 +1,7 @@
 import {
   DuplicateEventIdError,
   StreamVersionConflictError,
-} from "@ephasme/graven";
+} from "@spare-cycles/graven";
 import type {
   AppendRequest,
   AppendResult,
@@ -12,8 +12,8 @@ import type {
   ProjectionErrorHandler,
   StoredEvent,
   StreamSnapshot,
-} from "@ephasme/graven";
-import { assertExpectedVersion, buildStoredEvents, defaultProjectionErrorHandler } from "@ephasme/graven";
+} from "@spare-cycles/graven";
+import { assertExpectedVersion, buildStoredEvents, defaultProjectionErrorHandler } from "@spare-cycles/graven";
 import dbErrors from "db-errors";
 import { sql, type Kysely, type Transaction } from "kysely";
 import { z } from "zod";

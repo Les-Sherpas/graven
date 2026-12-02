@@ -8,8 +8,8 @@ It is split into two packages:
 
 | Package | Contents |
 |---|---|
-| [`@ephasme/graven`](packages/graven) | Events, aggregates, `decide`, projections, catch-up projectors, an in-memory store. No database. |
-| [`@ephasme/graven-sql`](packages/graven-sql) | The store over a [Kysely](https://kysely.dev) instance, on Postgres or MySQL/MariaDB. |
+| [`@spare-cycles/graven`](packages/graven) | Events, aggregates, `decide`, projections, catch-up projectors, an in-memory store. No database. |
+| [`@spare-cycles/graven-sql`](packages/graven-sql) | The store over a [Kysely](https://kysely.dev) instance, on Postgres or MySQL/MariaDB. |
 
 ## Table of Contents
 
@@ -25,10 +25,10 @@ It is split into two packages:
 
 ## Install
 
-The packages are published to npm under `@ephasme`:
+The packages are published to npm under `@spare-cycles`:
 
 ```sh
-bun add @ephasme/graven @ephasme/graven-sql zod kysely
+bun add @spare-cycles/graven @spare-cycles/graven-sql zod kysely
 # plus the driver for your database
 bun add pg        # Postgres
 bun add mysql2    # MySQL / MariaDB
@@ -47,8 +47,8 @@ A bank account that can be opened, credited and debited, and that refuses to go 
 
 ```ts
 import { z } from "zod";
-import { decide, defineAggregate, defineEvent, defineProjection } from "@ephasme/graven";
-import { createSqlEventStore, type GravenDatabase } from "@ephasme/graven-sql";
+import { decide, defineAggregate, defineEvent, defineProjection } from "@spare-cycles/graven";
+import { createSqlEventStore, type GravenDatabase } from "@spare-cycles/graven-sql";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 
@@ -364,7 +364,7 @@ On MySQL/MariaDB, keys are `varchar(255)`, JSON columns are `json`, and timestam
 
 Every export has a TypeScript declaration and a doc comment; this section is a map of them.
 
-**`@ephasme/graven`**
+**`@spare-cycles/graven`**
 
 | Export | Purpose |
 |---|---|
@@ -391,7 +391,7 @@ Every error extends `GravenError` and has a stable `code` and a `context` object
 | `InvalidStoredRowError` | A store found a row (SQL) whose columns don't decode to a valid `StoredEvent`. `context.table` names the table. |
 | `DuplicateProjectorError` | Two projectors share a name. |
 
-**`@ephasme/graven-sql`**
+**`@spare-cycles/graven-sql`**
 
 | Export | Purpose |
 |---|---|
@@ -401,7 +401,7 @@ Every error extends `GravenError` and has a stable `code` and a `context` object
 
 ## Contributing
 
-Questions and bugs go in [GitHub issues](https://github.com/Ephasme/graven/issues). Pull requests are welcome.
+Questions and bugs go in [GitHub issues](https://github.com/spare-cycles/graven/issues). Pull requests are welcome.
 
 ```sh
 bun install

@@ -1,5 +1,5 @@
-import { eventMetadataSchema, jsonValueSchema } from "@ephasme/graven";
-import type { EventMetadata, JsonValue, StoredEvent } from "@ephasme/graven";
+import { eventMetadataSchema, jsonValueSchema } from "@spare-cycles/graven";
+import type { EventMetadata, JsonValue, StoredEvent } from "@spare-cycles/graven";
 import { utc } from "@date-fns/utc";
 import { format, parseISO } from "date-fns";
 import {

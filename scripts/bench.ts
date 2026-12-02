@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { decide, defineAggregate, defineEvent, defineProjection, fold } from "@ephasme/graven";
-import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@ephasme/graven-sql";
+import { decide, defineAggregate, defineEvent, defineProjection, fold } from "@spare-cycles/graven";
+import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@spare-cycles/graven-sql";
 import { Kysely, MysqlDialect, PostgresDialect, type LogEvent } from "kysely";
 import mysql2 from "mysql2";
 import pg from "pg";
