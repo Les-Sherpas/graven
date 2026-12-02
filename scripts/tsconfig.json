@@ -3,8 +3,8 @@
   "compilerOptions": {
     "types": ["bun"],
     "paths": {
-      "@les-sherpas/graven": ["../packages/graven/src/index.ts"],
-      "@les-sherpas/graven-sql": ["../packages/graven-sql/src/index.ts"]
+      "@ephasme/graven": ["../packages/graven/src/index.ts"],
+      "@ephasme/graven-sql": ["../packages/graven-sql/src/index.ts"]
     }
   },
   "include": ["*.ts", "../vitest.config.ts"]

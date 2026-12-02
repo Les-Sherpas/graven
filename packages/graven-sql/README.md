@@ -1,21 +1,21 @@
-# @les-sherpas/graven-sql
+# @ephasme/graven-sql
 
-Postgres and MySQL/MariaDB event store for @les-sherpas/graven, on Kysely.
+Postgres and MySQL/MariaDB event store for @ephasme/graven, on Kysely.
 
-The SQL store of [graven](https://github.com/Les-Sherpas/graven). It takes any [Kysely](https://kysely.dev) instance over `PostgresDialect` or `MysqlDialect`, or a caller's Kysely `Transaction` to join.
+The SQL store of [graven](https://github.com/Ephasme/graven). It takes any [Kysely](https://kysely.dev) instance over `PostgresDialect` or `MysqlDialect`, or a caller's Kysely `Transaction` to join.
 
 ## Install
 
 ```sh
-bun add @les-sherpas/graven @les-sherpas/graven-sql zod kysely pg   # or mysql2
+bun add @ephasme/graven @ephasme/graven-sql zod kysely pg   # or mysql2
 ```
 
-Published to GitHub Packages; see [Install](https://github.com/Les-Sherpas/graven#install) for the `.npmrc` it needs.
+Published to npm.
 
 ## Usage
 
 ```ts
-import { createSqlEventStore, type GravenDatabase } from "@les-sherpas/graven-sql";
+import { createSqlEventStore, type GravenDatabase } from "@ephasme/graven-sql";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 
@@ -26,8 +26,8 @@ const store = createSqlEventStore({ db, projections: [] });
 await store.migrate(); // creates graven_events, graven_streams, graven_positions, graven_checkpoints, graven_locks, graven_snapshots
 ```
 
-Pass `store` to `decide`, `rebuild` and `startProjectors` from `@les-sherpas/graven`. The [repository README](https://github.com/Les-Sherpas/graven#readme) documents the concepts, the tables, the guarantees and the full API.
+Pass `store` to `decide`, `rebuild` and `startProjectors` from `@ephasme/graven`. The [repository README](https://github.com/Ephasme/graven#readme) documents the concepts, the tables, the guarantees and the full API.
 
 ## License
 
-UNLICENSED. Proprietary to Les Sherpas.
+MIT. See [LICENSE](LICENSE).
