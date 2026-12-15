@@ -1,22 +1,27 @@
-# @spare-cycles/graven
+# @les-sherpas/graven
 
 Event sourcing for TypeScript: typed events, pure decisions, transactional projections.
 
-The core of [graven](https://github.com/spare-cycles/graven): event families with revision upcasting, aggregates, the `decide` runner, inline projections and rebuild, catch-up projectors, and an in-memory store. It has no database dependency; [`@spare-cycles/graven-sql`](https://github.com/spare-cycles/graven/tree/main/packages/graven-sql) provides the Postgres/MySQL store.
+The core of [graven](https://github.com/Les-Sherpas/graven): event families with revision upcasting, aggregates, the `decide` runner, inline projections and rebuild, catch-up projectors, and an in-memory store. It has no database dependency; [`@les-sherpas/graven-sql`](https://github.com/Les-Sherpas/graven/tree/main/packages/graven-sql) provides the Postgres/MySQL store.
 
 ## Install
 
+Published to GitHub Packages under the `@les-sherpas` scope. Point the scope at the registry and authenticate with a token that can read packages:
+
 ```sh
-bun add @spare-cycles/graven zod
+echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
+echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
 ```
 
-Published to npm.
+```sh
+bun add @les-sherpas/graven zod
+```
 
 ## Usage
 
 ```ts
 import { z } from "zod";
-import { createInMemoryStore, decide, defineAggregate, defineEvent } from "@spare-cycles/graven";
+import { createInMemoryStore, decide, defineAggregate, defineEvent } from "@les-sherpas/graven";
 
 const opened = defineEvent({ eventType: "account.opened", latestRevision: 1, latest: z.object({ owner: z.string() }) });
 
@@ -33,7 +38,7 @@ await decide(store, account, "acc-1", (state) =>
 );
 ```
 
-The [repository README](https://github.com/spare-cycles/graven#readme) documents the concepts, the diagrams of how a decision runs, the guarantees and the full API.
+The [repository README](https://github.com/Les-Sherpas/graven#readme) documents the concepts, the diagrams of how a decision runs, the guarantees and the full API.
 
 ## License
 

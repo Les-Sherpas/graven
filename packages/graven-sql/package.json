@@ -1,6 +1,6 @@
 {
-  "name": "@spare-cycles/graven-sql",
-  "version": "0.5.0",
+  "name": "@les-sherpas/graven-sql",
+  "version": "0.4.1",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -21,10 +21,10 @@
   ],
   "sideEffects": false,
   "publishConfig": {
-    "access": "public"
+    "registry": "https://npm.pkg.github.com"
   },
   "dependencies": {
-    "@spare-cycles/graven": "workspace:*",
+    "@les-sherpas/graven": "workspace:*",
     "@date-fns/utc": "^2.1.1",
     "date-fns": "^4.4.0",
     "db-errors": "^0.2.3"
@@ -35,8 +35,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spare-cycles/graven.git",
+    "url": "git+https://github.com/Les-Sherpas/graven.git",
     "directory": "packages/graven-sql"
   },
-  "description": "Postgres and MySQL/MariaDB event store for @spare-cycles/graven, on Kysely."
+  "description": "Postgres and MySQL/MariaDB event store for @les-sherpas/graven, on Kysely."
 }

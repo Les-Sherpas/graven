@@ -29,14 +29,15 @@ jobs:
   # publishes every version the registry does not have yet.
   release:
     needs: check
-    # Only the original publishes; forks run the checks alone.
-    if: github.repository == 'spare-cycles/graven' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Les-Sherpas/graven publishes to GitHub Packages; upstream and other forks run the checks alone.
+    if: github.repository == 'Les-Sherpas/graven' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
       group: release
     permissions:
       contents: write
       pull-requests: write
+      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -49,4 +50,4 @@ jobs:
           version-script: bun run version
           publish-script: bun run release
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

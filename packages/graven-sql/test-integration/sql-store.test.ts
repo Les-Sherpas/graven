@@ -13,8 +13,8 @@ import {
   ProjectionAggregateMismatchError,
   rebuild,
   runProjector,
-} from "@spare-cycles/graven";
-import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@spare-cycles/graven-sql";
+} from "@les-sherpas/graven";
+import { createSqlEventStore, type GravenDatabase, type SqlEventStore } from "@les-sherpas/graven-sql";
 import { Kysely, MysqlDialect, PostgresDialect, sql, type LogEvent } from "kysely";
 import mysql2 from "mysql2";
 import pg from "pg";

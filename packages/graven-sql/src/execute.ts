@@ -1,4 +1,4 @@
-import { InvalidStoredRowError } from "@spare-cycles/graven";
+import { InvalidStoredRowError } from "@les-sherpas/graven";
 import { createQueryId, type Compilable, type Kysely, type QueryResult, type RootOperationNode } from "kysely";
 import { z } from "zod";
 import type { GravenTable } from "./schema.js";
