@@ -413,7 +413,7 @@ Every error extends `GravenError` and has a stable `code` and a `context` object
 
 ## Contributing
 
-Questions and bugs go in [GitHub issues](https://github.com/spare-cycles/graven/issues). Pull requests are welcome.
+Questions and bugs go in [GitHub issues](https://github.com/Les-Sherpas/graven/issues). Pull requests are welcome.
 
 ```sh
 bun install
