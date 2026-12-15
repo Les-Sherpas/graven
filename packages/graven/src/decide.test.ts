@@ -222,3 +222,36 @@ describe("decide", () => {
     expect(rows).toEqual([]);
   });
 });
+
+describe("decide with writeRevision below latestRevision", () => {
+  const renamed = defineEvent({
+    eventType: "label.set" as const,
+    latestRevision: 2,
+    latest: z.strictObject({ text: z.string(), lang: z.string().optional() }),
+    previous: [{ revision: 1, parse: z.strictObject({ text: z.string() }).transform((value) => ({ ...value, lang: "fr" })) }],
+    writeRevision: 1,
+  });
+  type Label = { text: string; lang?: string | undefined } | null;
+  const label = defineAggregate({
+    type: "label",
+    events: [renamed],
+    initialState: null,
+    evolve: (_state: Label, event): Label => event.payload,
+  });
+
+  it("stores the event at the written revision and folds its upcast shape", async () => {
+    const store = createInMemoryStore();
+
+    const result = await decide(store, label, "l1", () => ({
+      emit: [{ eventType: "label.set" as const, payload: { text: "hi" } }],
+      result: "ok",
+    }));
+
+    expect(result).toMatchObject({ appended: true });
+    const [row] = await store.readStream("l1");
+    expect(row).toMatchObject({ eventRevision: 1, event: { payload: { text: "hi" } } });
+
+    const reread = await decide(store, label, "l1", (state) => ({ emit: [], result: state }));
+    expect(reread).toMatchObject({ result: { text: "hi", lang: "fr" } });
+  });
+});

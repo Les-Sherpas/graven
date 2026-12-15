@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InvalidEventFamilyError, InvalidEventPayloadError, UnknownEventRevisionError, UnknownEventTypeError } from "./errors.js";
-import type { JsonValue } from "./json.js";
+import { jsonValueSchema, type JsonValue } from "./json.js";
 import type { StoredEvent, TimedEvent } from "./types.js";
 
 /** A schema bound on the core `$ZodType`, not classic `z.ZodType`: libraries augment the classic
@@ -17,6 +17,18 @@ export type EventFamily<T extends string, S extends SchemaOf<JsonValue>> = {
   readonly latest: S;
   /** One entry per older revision: parses that revision's stored payload into the latest shape. */
   readonly previous?: readonly Upcaster<z.output<S>>[];
+  /**
+   * The revision new events are written at; defaults to `latestRevision`. Set it below to ship a
+   * revision readable one deploy before it is written: under a rolling deploy, an instance that does
+   * not know a revision throws when it reads one. An insert is then validated by that revision's
+   * upcaster and stored as given, `undefined` members dropped; the event handed to `evolve` is the
+   * upcast one, the same a later read returns. Inserts stay typed as the latest input: while
+   * `writeRevision` is below it, pass a payload the written revision also accepts. An upcaster that
+   * rejects unknown keys (`z.strictObject`) makes an added field throw `InvalidEventPayloadError`;
+   * one that strips them stores the field as given but drops it on every read, so an added field a
+   * reader must see still requires raising `writeRevision`.
+   */
+  readonly writeRevision?: number;
 };
 
 /** Any family: the constraint every event-set parameter takes. */
@@ -56,7 +68,10 @@ export type InsertableEventOf<C extends EventFamilies, K extends EventTypeOf<C> 
 
 export type ParsedInsertable<C extends EventFamilies> = {
   readonly eventRevision: number;
+  /** The latest-shape event, what `evolve` folds. */
   readonly event: EventOf<C>;
+  /** The payload as stored at `eventRevision`. */
+  readonly storedPayload: JsonValue;
 };
 
 export interface EventRegistry<C extends EventFamilies> {
@@ -91,6 +106,11 @@ function validateFamilies(families: EventFamilies): void {
         throw new InvalidEventFamilyError(family.eventType, revision, "missing-upcaster");
       }
     }
+
+    const writeRevision = family.writeRevision ?? family.latestRevision;
+    if (!Number.isInteger(writeRevision) || writeRevision < 1 || writeRevision > family.latestRevision) {
+      throw new InvalidEventFamilyError(family.eventType, writeRevision, "write-revision-out-of-range");
+    }
   }
 }
 
@@ -114,6 +134,19 @@ function parsePayload<S extends z.core.$ZodType>(
   return result.data;
 }
 
+/** The value as JSON storage holds it (`undefined` members dropped). A value JSON cannot carry
+ * (`bigint`, a cycle, `undefined` at the root) is refused as a payload error, not a raw
+ * `TypeError`/`SyntaxError`. */
+function jsonRoundTrip(value: unknown, eventType: string, revision: number): unknown {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (cause) {
+    throw new InvalidEventPayloadError(eventType, revision, [
+      { code: "custom", message: `payload is not JSON-serialisable: ${String(cause)}`, path: [] },
+    ]);
+  }
+}
+
 export function defineEvents<const C extends EventFamilies>(families: C): EventRegistry<C> {
   validateFamilies(families);
 
@@ -129,8 +162,30 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
 
   const isEventType = (value: string): value is EventTypeOf<C> => byType.has(value);
 
-  function decodeLatest<K extends EventTypeOf<C>>(input: InsertableEventOf<C, K>): ParsedInsertable<C> {
+  function decodeInsertable<K extends EventTypeOf<C>>(input: InsertableEventOf<C, K>): ParsedInsertable<C> {
     const family = familyFor(input.eventType);
+    const writeRevision = family.writeRevision ?? family.latestRevision;
+    if (writeRevision < family.latestRevision) {
+      // validateFamilies guarantees an upcaster for every revision below latest.
+      const entry = (family.previous ?? []).find((candidate) => candidate.revision === writeRevision);
+      if (!entry) {
+        throw new UnknownEventRevisionError(family.eventType, writeRevision);
+      }
+      // The writer's own payload is validated first, as on the latest path: a value the written
+      // revision's schema constrains is refused, not quietly converted by the JSON round-trip
+      // below. Only what that schema leaves open (an unknown key a non-strict upcaster strips, a
+      // `z.unknown()`) reaches the round-trip unconstrained.
+      parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, input.payload, family.eventType, writeRevision);
+      // What the store will hold (`undefined` members dropped), so `evolve` folds exactly what a
+      // later read of this row returns, through the same upcaster.
+      const storedPayload = parsePayload(jsonValueSchema, jsonRoundTrip(input.payload, family.eventType, writeRevision), family.eventType, writeRevision);
+      const event: EventOf<C, K> = {
+        eventType: input.eventType,
+        payload: parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, storedPayload, family.eventType, writeRevision),
+      };
+      return { eventRevision: writeRevision, event, storedPayload };
+    }
+
     const event: EventOf<C, K> = {
       eventType: input.eventType,
       payload: parsePayload<FamilyOf<C, K>["latest"]>(
@@ -140,7 +195,7 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
         family.latestRevision,
       ),
     };
-    return { eventRevision: family.latestRevision, event };
+    return { eventRevision: family.latestRevision, event, storedPayload: event.payload };
   }
 
   function decodeStored<K extends EventTypeOf<C>>(eventType: K, stored: StoredEvent): TimedEvent<EventOf<C, K>> {
@@ -172,7 +227,7 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
 
   return {
     parseInsertable(input) {
-      return decodeLatest(input);
+      return decodeInsertable(input);
     },
 
     parseStored(stored) {

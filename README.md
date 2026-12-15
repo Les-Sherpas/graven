@@ -210,8 +210,9 @@ An event is a fact that has already happened, so its name is in the past tense: 
 - **`eventType`**: the name stored in every row.
 - **`latestRevision`**: the current version of the payload shape.
 - **`latest`**: the zod schema of that shape.
+- **`writeRevision`** (optional): the revision new events are stored at; defaults to `latestRevision`. See [Revision and upcasting](#revision-and-upcasting).
 
-Every new event is validated against `latest` before it is appended.
+Every new event is validated against the schema of its `writeRevision` (`latest` by default) before it is appended.
 
 ### Revision and upcasting
 
@@ -232,6 +233,12 @@ const provisioned = defineEvent({
 ```
 
 A row stored at revision 1 is read back in the revision-2 shape. Your code only ever handles the latest shape, and the log is never rewritten. `defineAggregate` throws if a revision below `latestRevision` has no parser.
+
+#### Reading a revision one deploy before writing it
+
+Under a rolling deploy, an instance still running the old code throws `UnknownEventRevisionError` as soon as it reads a revision it doesn't know. Ship the change in two deploys: first declare revision 2 with `writeRevision: 1`, so every instance can read revision 2 while new events are still stored at revision 1; then drop `writeRevision` (or set it to `2`) once no old instance remains.
+
+Below `latestRevision`, an insert is validated by the `writeRevision` upcaster, stored as given, and folded by `evolve` as the upcast event, the same one a later read returns. Inserts stay typed as the latest input, so pass a payload the written revision also accepts. An upcaster that rejects unknown keys (`z.strictObject`) throws `InvalidEventPayloadError` on an added field; one that strips them stores the field but drops it on every read. A field readers must see therefore requires raising `writeRevision`. `writeRevision` must be an integer from 1 to `latestRevision`, otherwise `InvalidEventFamilyError` is thrown.
 
 ### Stream and aggregate
 
@@ -382,7 +389,7 @@ Every error extends `GravenError` and has a stable `code` and a `context` object
 |---|---|
 | `InvalidEventPayloadError` | A payload fails its schema. `context.issues` holds the zod issues. |
 | `UnknownEventTypeError`, `UnknownEventRevisionError` | A row has a type or revision the aggregate doesn't declare. |
-| `InvalidEventFamilyError` | An aggregate's event families are invalid: two share a type, a revision is missing or out of range, or an upcaster is missing. `context.defect` names which. |
+| `InvalidEventFamilyError` | An aggregate's event families are invalid: two share a type, a revision or `writeRevision` is out of range, or an upcaster is missing. `context.defect` names which. |
 | `DuplicateEventIdError` | An `eventId` is already in the log. |
 | `StaleStreamVersionError`, `StreamVersionConflictError` | The stream moved between the read and the append. `decide` retries on both. |
 | `ConcurrentModificationError` | `decide` ran out of attempts. |

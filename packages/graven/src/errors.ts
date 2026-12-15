@@ -49,7 +49,12 @@ export class InvalidEventPayloadError extends GravenError {
   }
 }
 
-export type EventFamilyDefect = "duplicate-type" | "duplicate-revision" | "revision-out-of-range" | "missing-upcaster";
+export type EventFamilyDefect =
+  | "duplicate-type"
+  | "duplicate-revision"
+  | "revision-out-of-range"
+  | "missing-upcaster"
+  | "write-revision-out-of-range";
 
 export class InvalidEventFamilyError extends GravenError {
   readonly code = "GRAVEN_INVALID_EVENT_FAMILY";
