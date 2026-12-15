@@ -120,7 +120,8 @@ try {
     await updatePackument(name, (doc) =>
       addVersion(doc, { manifest: packed, dist, tag, now: new Date(), tooling })
     );
-    const invalidation = await invalidate(name, `${name}@${version}`);
+    // The version is now in index.json. Record the git-tag line before anything else can fail, so a
+    // later failure cannot lose the tag on the re-run that finds the version already published.
     // changesets/action turns each git-tag line into a git tag and a GitHub release.
     if (process.env.CHANGESETS_OUTPUT) {
       appendFileSync(
@@ -128,8 +129,18 @@ try {
         `${JSON.stringify({ type: 'git-tag', tag: `${name}@${version}`, packageName: name })}\n`
       );
     }
+    // Invalidation is best-effort: index.json carries Cache-Control: max-age=60, so a failure only
+    // delays visibility, never blocks the publish.
+    let invalidation;
+    try {
+      invalidation = await invalidate(name, `${name}@${version}`);
+    } catch (err) {
+      console.error(
+        `${name}@${version}: invalidation failed (${err?.message ?? err})`
+      );
+    }
     console.log(
-      `${name}@${version} published to ${REGISTRY_URL} as ${tag} (invalidation ${invalidation})`
+      `${name}@${version} published to ${REGISTRY_URL} as ${tag} (invalidation ${invalidation ?? 'none'})`
     );
   }
 } finally {

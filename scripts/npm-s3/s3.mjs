@@ -59,10 +59,17 @@ const isMissing = (err) =>
 async function absent(err, key) {
   if (isMissing(err)) return true;
   if (status(err) !== 403) return false;
-  const out = await s3.send(
-    new ListObjectsV2Command({ Bucket: BUCKET, Prefix: key, MaxKeys: 1 })
-  );
-  return !(out.Contents || []).some((object) => object.Key === key);
+  let listed;
+  try {
+    listed = await s3.send(
+      new ListObjectsV2Command({ Bucket: BUCKET, Prefix: key, MaxKeys: 1 })
+    );
+  } catch {
+    // Cannot list (e.g. no s3:ListBucket on the prefix): keep the caller's original 403 rather
+    // than replacing it with the list error, which would hide the real cause.
+    return false;
+  }
+  return !(listed.Contents || []).some((object) => object.Key === key);
 }
 // 412: the ETag moved (or the object appeared); 409: a concurrent conditional write won the race.
 const isConflict = (err) => status(err) === 412 || status(err) === 409;

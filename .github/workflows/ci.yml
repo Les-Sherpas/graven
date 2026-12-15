@@ -34,6 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: release
+    # The publish assumes the AWS role, retries S3 conditional writes and invalidates CloudFront;
+    # bound it so a hung step cannot hold the concurrency group until GitHub's 6-hour limit.
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
@@ -54,7 +57,9 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::226016658082:role/npm-publish-graven
           aws-region: eu-west-3
-      - uses: changesets/action@v2
+      # Pinned to a commit: this is the only step that runs with the AWS credentials
+      # configure-aws-credentials exports into the job, so a moved tag could take them.
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
           version-script: bun run version
           publish-script: bun run release

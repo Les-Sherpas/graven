@@ -12,8 +12,9 @@
 import { packages } from "./packages.js";
 
 const script = `${import.meta.dir}/npm-s3-publish.mjs`;
-let failed = false;
 
+// Stop at the first failure: the packages are published in dependency order, so a dependent
+// published after its sibling failed would pin a version the registry does not have.
 for (const { name } of packages) {
   const dir = `${import.meta.dir}/../packages/${name}`;
   const proc = Bun.spawn(["bun", script], {
@@ -22,9 +23,7 @@ for (const { name } of packages) {
     stderr: "inherit",
   });
   if ((await proc.exited) !== 0) {
-    failed = true;
-    console.error(`${name}: publish script failed`);
+    console.error(`${name}: publish failed`);
+    process.exit(1);
   }
 }
-
-if (failed) process.exit(1);

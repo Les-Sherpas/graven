@@ -64,6 +64,52 @@ function emptyPackument(name) {
 }
 
 /**
+ * True when `a` outranks `b` under semver, enough to keep a dist-tag from moving backwards: dotted
+ * numeric releases, then a prerelease below its own release, with semver's identifier rules
+ * (numeric identifiers compared numerically and below alphanumeric ones, fewer identifiers lower).
+ */
+function isHigherVersion(a, b) {
+  const parse = (v) => {
+    const [release, pre] = String(v).split('-');
+    return {
+      release: release.split('.').map(Number),
+      pre: pre === undefined ? null : pre.split('.'),
+    };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  for (let i = 0; i < Math.max(x.release.length, y.release.length); i += 1) {
+    const dx = x.release[i] ?? 0;
+    const dy = y.release[i] ?? 0;
+    if (dx !== dy) return dx > dy;
+  }
+  if (x.pre === null || y.pre === null) return x.pre === null && y.pre !== null;
+  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i += 1) {
+    const px = x.pre[i];
+    const py = y.pre[i];
+    if (px === undefined) return false;
+    if (py === undefined) return true;
+    const numericX = /^\d+$/.test(px);
+    const numericY = /^\d+$/.test(py);
+    if (numericX && numericY) {
+      if (Number(px) !== Number(py)) return Number(px) > Number(py);
+    } else if (numericX !== numericY) {
+      return !numericX;
+    } else if (px !== py) {
+      return px > py;
+    }
+  }
+  return false;
+}
+
+/** Sets `tag` on `version`, never moving an existing tag backwards. */
+function withTag(tags, tag, version) {
+  const current = (tags || {})[tag];
+  if (current && !isHigherVersion(version, current)) return { ...(tags || {}) };
+  return { ...(tags || {}), [tag]: version };
+}
+
+/**
  * Adds one version to a packument (`existing` is null on the first publish). Refuses a version that is
  * already there: a published version is immutable. Returns a new object; `existing` is not modified.
  */
@@ -85,7 +131,7 @@ function addVersion(existing, { manifest, dist, tag, now, tooling }) {
   return {
     ...base,
     description: manifest.description ?? base.description,
-    'dist-tags': { ...(base['dist-tags'] || {}), [tag]: manifest.version },
+    'dist-tags': withTag(base['dist-tags'], tag, manifest.version),
     versions: {
       ...(base.versions || {}),
       [manifest.version]: versionManifest(manifest, dist, tooling),
@@ -108,4 +154,5 @@ module.exports = {
   assertDistTag,
   versionManifest,
   addVersion,
+  isHigherVersion,
 };
