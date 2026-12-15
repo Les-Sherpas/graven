@@ -287,12 +287,13 @@ describe("writeRevision refuses what JSON would silently convert", () => {
       defineEvent({
         eventType: "note.set",
         latestRevision: 2,
-        latest: z.object({ text: z.string(), blob: z.unknown() }),
-        previous: [{ revision: 1, parse: z.object({ text: z.string(), blob: z.unknown() }) }],
+        latest: z.object({ text: z.string(), blob: z.custom<JsonValue>() }),
+        previous: [{ revision: 1, parse: z.object({ text: z.string(), blob: z.custom<JsonValue>() }) }],
         writeRevision: 1,
       }),
     ]);
 
+    // @ts-expect-error a bigint is not a JsonValue; the runtime check is the last line of defence
     expect(() => registry.parseInsertable({ eventType: "note.set", payload: { text: "hi", blob: 1n } })).toThrow(InvalidEventPayloadError);
   });
 });
