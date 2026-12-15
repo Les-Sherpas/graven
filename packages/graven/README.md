@@ -10,7 +10,7 @@ Published to GitHub Packages under the `@les-sherpas` scope. Point the scope at 
 
 ```sh
 echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
-echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
+echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
 ```
 
 ```sh

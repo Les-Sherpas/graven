@@ -29,7 +29,7 @@ The packages are published to GitHub Packages under `@les-sherpas`. Point that s
 
 ```sh
 echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
-echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
+echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
 ```
 
 ```sh
