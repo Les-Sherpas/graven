@@ -21,8 +21,8 @@
       },
     },
     "packages/graven": {
-      "name": "@spare-cycles/graven",
-      "version": "0.5.0",
+      "name": "@les-sherpas/graven",
+      "version": "0.4.1",
       "dependencies": {
         "@esfx/async-readerwriterlock": "^1.0.0",
         "async-mutex": "^0.5.0",
@@ -32,11 +32,11 @@
       },
     },
     "packages/graven-sql": {
-      "name": "@spare-cycles/graven-sql",
-      "version": "0.5.0",
+      "name": "@les-sherpas/graven-sql",
+      "version": "0.4.1",
       "dependencies": {
         "@date-fns/utc": "^2.1.1",
-        "@spare-cycles/graven": "workspace:*",
+        "@les-sherpas/graven": "workspace:*",
         "date-fns": "^4.4.0",
         "db-errors": "^0.2.3",
       },
@@ -108,6 +108,10 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@les-sherpas/graven": ["@les-sherpas/graven@workspace:packages/graven"],
+
+    "@les-sherpas/graven-sql": ["@les-sherpas/graven-sql@workspace:packages/graven-sql"],
 
     "@manypkg/find-root": ["@manypkg/find-root@3.1.0", "", { "dependencies": { "@manypkg/tools": "^2.1.0" } }, "sha512-BcSqCyKhBVZ5YkSzOiheMCV41kqAFptW6xGqYSTjkVTl9XQpr+pqHhwgGCOHQtjDCv7Is6EFyA14Sm5GVbVABA=="],
 
@@ -200,10 +204,6 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.2.10", "", { "os": "win32", "cpu": "x64" }, "sha512-5FQFGgah17YeMtG1Yd5a+rMxQpTksyNXxRtKz06FVTaQw3RKYUJQbUoKk0/5jrXBpDo+7makNP7UHA2LQyH64A=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
-
-    "@spare-cycles/graven": ["@spare-cycles/graven@workspace:packages/graven"],
-
-    "@spare-cycles/graven-sql": ["@spare-cycles/graven-sql@workspace:packages/graven-sql"],
 
     "@types/bun": ["@types/bun@1.4.2", "", { "dependencies": { "bun-types": "1.4.2" } }, "sha512-GimotNn7+ZV0uVArItBbriZsR1oNf0+WTzPkdcFrzShI7k2norL0uzEaJT8T33dWr7O/c9ZDuAFQrctKCi72oQ=="],
 

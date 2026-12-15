@@ -2,8 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@spare-cycles/graven": ["../graven/src/index.ts"],
-      "@spare-cycles/graven-sql": ["./src/index.ts"]
+      "@les-sherpas/graven": ["../graven/src/index.ts"],
+      "@les-sherpas/graven-sql": ["./src/index.ts"]
     }
   },
   "include": ["src", "test-integration"]

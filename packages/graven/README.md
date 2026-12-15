@@ -1,13 +1,13 @@
-# @spare-cycles/graven
+# @les-sherpas/graven
 
 Event sourcing for TypeScript: typed events, pure decisions, transactional projections.
 
-The core of [graven](https://github.com/spare-cycles/graven): event families with revision upcasting, aggregates, the `decide` runner, inline projections and rebuild, catch-up projectors, and an in-memory store. It has no database dependency; [`@spare-cycles/graven-sql`](https://github.com/spare-cycles/graven/tree/main/packages/graven-sql) provides the Postgres/MySQL store.
+The core of [graven](https://github.com/spare-cycles/graven): event families with revision upcasting, aggregates, the `decide` runner, inline projections and rebuild, catch-up projectors, and an in-memory store. It has no database dependency; [`@les-sherpas/graven-sql`](https://github.com/spare-cycles/graven/tree/main/packages/graven-sql) provides the Postgres/MySQL store.
 
 ## Install
 
 ```sh
-bun add @spare-cycles/graven zod
+bun add @les-sherpas/graven zod
 ```
 
 Published to npm.
@@ -16,7 +16,7 @@ Published to npm.
 
 ```ts
 import { z } from "zod";
-import { createInMemoryStore, decide, defineAggregate, defineEvent } from "@spare-cycles/graven";
+import { createInMemoryStore, decide, defineAggregate, defineEvent } from "@les-sherpas/graven";
 
 const opened = defineEvent({ eventType: "account.opened", latestRevision: 1, latest: z.object({ owner: z.string() }) });
 

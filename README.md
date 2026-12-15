@@ -8,8 +8,8 @@ It is split into two packages:
 
 | Package | Contents |
 |---|---|
-| [`@spare-cycles/graven`](packages/graven) | Events, aggregates, `decide`, projections, catch-up projectors, an in-memory store. No database. |
-| [`@spare-cycles/graven-sql`](packages/graven-sql) | The store over a [Kysely](https://kysely.dev) instance, on Postgres or MySQL/MariaDB. |
+| [`@les-sherpas/graven`](packages/graven) | Events, aggregates, `decide`, projections, catch-up projectors, an in-memory store. No database. |
+| [`@les-sherpas/graven-sql`](packages/graven-sql) | The store over a [Kysely](https://kysely.dev) instance, on Postgres or MySQL/MariaDB. |
 
 ## Table of Contents
 
@@ -25,10 +25,15 @@ It is split into two packages:
 
 ## Install
 
-The packages are published to npm under `@spare-cycles`:
+The packages are published to GitHub Packages under `@les-sherpas`. Point that scope at the registry and authenticate with a token that can read packages:
 
 ```sh
-bun add @spare-cycles/graven @spare-cycles/graven-sql zod kysely
+echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
+echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc
+```
+
+```sh
+bun add @les-sherpas/graven @les-sherpas/graven-sql zod kysely
 # plus the driver for your database
 bun add pg        # Postgres
 bun add mysql2    # MySQL / MariaDB
@@ -47,8 +52,8 @@ A bank account that can be opened, credited and debited, and that refuses to go 
 
 ```ts
 import { z } from "zod";
-import { decide, defineAggregate, defineEvent, defineProjection } from "@spare-cycles/graven";
-import { createSqlEventStore, type GravenDatabase } from "@spare-cycles/graven-sql";
+import { decide, defineAggregate, defineEvent, defineProjection } from "@les-sherpas/graven";
+import { createSqlEventStore, type GravenDatabase } from "@les-sherpas/graven-sql";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
 
@@ -371,7 +376,7 @@ On MySQL/MariaDB, keys are `varchar(255)`, JSON columns are `json`, and timestam
 
 Every export has a TypeScript declaration and a doc comment; this section is a map of them.
 
-**`@spare-cycles/graven`**
+**`@les-sherpas/graven`**
 
 | Export | Purpose |
 |---|---|
@@ -398,7 +403,7 @@ Every error extends `GravenError` and has a stable `code` and a `context` object
 | `InvalidStoredRowError` | A store found a row (SQL) whose columns don't decode to a valid `StoredEvent`. `context.table` names the table. |
 | `DuplicateProjectorError` | Two projectors share a name. |
 
-**`@spare-cycles/graven-sql`**
+**`@les-sherpas/graven-sql`**
 
 | Export | Purpose |
 |---|---|
