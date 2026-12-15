@@ -281,4 +281,18 @@ describe("writeRevision refuses what JSON would silently convert", () => {
 
     expect(() => registry.parseInsertable({ eventType: "count.set", payload: { n: Number.NaN } })).toThrow(InvalidEventPayloadError);
   });
+
+  it("rejects a value JSON cannot serialise as a payload error, not a raw TypeError", () => {
+    const registry = defineEvents([
+      defineEvent({
+        eventType: "note.set",
+        latestRevision: 2,
+        latest: z.object({ text: z.string(), blob: z.unknown() }),
+        previous: [{ revision: 1, parse: z.object({ text: z.string(), blob: z.unknown() }) }],
+        writeRevision: 1,
+      }),
+    ]);
+
+    expect(() => registry.parseInsertable({ eventType: "note.set", payload: { text: "hi", blob: 1n } })).toThrow(InvalidEventPayloadError);
+  });
 });

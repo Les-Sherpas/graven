@@ -134,6 +134,19 @@ function parsePayload<S extends z.core.$ZodType>(
   return result.data;
 }
 
+/** The value as JSON storage holds it (`undefined` members dropped). A value JSON cannot carry
+ * (`bigint`, a cycle, `undefined` at the root) is refused as a payload error, not a raw
+ * `TypeError`/`SyntaxError`. */
+function jsonRoundTrip(value: unknown, eventType: string, revision: number): unknown {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch (cause) {
+    throw new InvalidEventPayloadError(eventType, revision, [
+      { code: "custom", message: `payload is not JSON-serialisable: ${String(cause)}`, path: [] },
+    ]);
+  }
+}
+
 export function defineEvents<const C extends EventFamilies>(families: C): EventRegistry<C> {
   validateFamilies(families);
 
@@ -158,12 +171,14 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
       if (!entry) {
         throw new UnknownEventRevisionError(family.eventType, writeRevision);
       }
-      // The writer's own payload is validated first, as on the latest path: a NaN, a Date or a
-      // class instance is refused, not quietly converted by the JSON round-trip below.
+      // The writer's own payload is validated first, as on the latest path: a value the written
+      // revision's schema constrains is refused, not quietly converted by the JSON round-trip
+      // below. Only what that schema leaves open (an unknown key a non-strict upcaster strips, a
+      // `z.unknown()`) reaches the round-trip unconstrained.
       parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, input.payload, family.eventType, writeRevision);
       // What the store will hold (`undefined` members dropped), so `evolve` folds exactly what a
       // later read of this row returns, through the same upcaster.
-      const storedPayload = parsePayload(jsonValueSchema, JSON.parse(JSON.stringify(input.payload)), family.eventType, writeRevision);
+      const storedPayload = parsePayload(jsonValueSchema, jsonRoundTrip(input.payload, family.eventType, writeRevision), family.eventType, writeRevision);
       const event: EventOf<C, K> = {
         eventType: input.eventType,
         payload: parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, storedPayload, family.eventType, writeRevision),
