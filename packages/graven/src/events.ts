@@ -156,6 +156,9 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
       if (!entry) {
         throw new UnknownEventRevisionError(family.eventType, writeRevision);
       }
+      // The writer's own payload is validated first, as on the latest path: a NaN, a Date or a
+      // class instance is refused, not quietly converted by the JSON round-trip below.
+      parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, input.payload, family.eventType, writeRevision);
       // What the store will hold (`undefined` members dropped), so `evolve` folds exactly what a
       // later read of this row returns, through the same upcaster.
       const storedPayload = parsePayload(jsonValueSchema, JSON.parse(JSON.stringify(input.payload)), family.eventType, writeRevision);

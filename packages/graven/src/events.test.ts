@@ -266,3 +266,19 @@ describe("writeRevision and undefined members", () => {
     expect(parsed.eventRevision).toBe(1);
   });
 });
+
+describe("writeRevision refuses what JSON would silently convert", () => {
+  it("rejects a NaN the written revision's schema refuses, instead of storing null", () => {
+    const registry = defineEvents([
+      defineEvent({
+        eventType: "count.set",
+        latestRevision: 2,
+        latest: z.strictObject({ n: z.number(), unit: z.string().optional() }),
+        previous: [{ revision: 1, parse: z.strictObject({ n: z.number() }) }],
+        writeRevision: 1,
+      }),
+    ]);
+
+    expect(() => registry.parseInsertable({ eventType: "count.set", payload: { n: Number.NaN } })).toThrow(InvalidEventPayloadError);
+  });
+});
