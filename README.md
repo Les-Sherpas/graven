@@ -25,11 +25,11 @@ It is split into two packages:
 
 ## Install
 
-The packages are published to GitHub Packages under `@les-sherpas`. Point that scope at the registry and authenticate with a token that can read packages:
+The packages are published to the private registry https://npm.sherpas.com under `@les-sherpas`. Point that scope at the registry and authenticate with a token that can read packages:
 
 ```sh
-echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
-echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
+echo "@les-sherpas:registry=https://npm.sherpas.com/" >> .npmrc
+echo '//npm.sherpas.com/:_authToken=${NPM_AUTH_TOKEN}' >> .npmrc
 ```
 
 ```sh

@@ -21,7 +21,7 @@
   ],
   "sideEffects": false,
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://npm.sherpas.com/"
   },
   "peerDependencies": {
     "zod": "^4.3.0"

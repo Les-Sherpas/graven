@@ -6,11 +6,11 @@ The SQL store of [graven](https://github.com/Les-Sherpas/graven). It takes any [
 
 ## Install
 
-Published to GitHub Packages under the `@les-sherpas` scope. Point the scope at the registry and authenticate with a token that can read packages:
+Published to the private registry https://npm.sherpas.com under the `@les-sherpas` scope. Point the scope at the registry and authenticate with a token that can read packages:
 
 ```sh
-echo "@les-sherpas:registry=https://npm.pkg.github.com/" >> .npmrc
-echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
+echo "@les-sherpas:registry=https://npm.sherpas.com/" >> .npmrc
+echo '//npm.sherpas.com/:_authToken=${NPM_AUTH_TOKEN}' >> .npmrc
 ```
 
 ```sh
