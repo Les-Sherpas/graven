@@ -248,3 +248,21 @@ describe("writeRevision", () => {
     expect(familyDefect(() => defineEvents([widget(writeRevision)]))).toBe("write-revision-out-of-range");
   });
 });
+
+describe("writeRevision and undefined members", () => {
+  it("drops an undefined member before storing, as the store would", () => {
+    const registry = defineEvents([
+      defineEvent({
+        eventType: "note.set",
+        latestRevision: 2,
+        latest: z.strictObject({ text: z.string().optional(), lang: z.string().optional() }),
+        previous: [{ revision: 1, parse: z.strictObject({ text: z.string().optional() }) }],
+        writeRevision: 1,
+      }),
+    ]);
+
+    const parsed = registry.parseInsertable({ eventType: "note.set", payload: { text: undefined } });
+    expect(parsed.storedPayload).toEqual({});
+    expect(parsed.eventRevision).toBe(1);
+  });
+});

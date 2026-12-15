@@ -22,7 +22,9 @@ export type EventFamily<T extends string, S extends SchemaOf<JsonValue>> = {
    * revision readable one deploy before it is written: under a rolling deploy, an instance that does
    * not know a revision throws when it reads one. An insert is then validated by that revision's
    * upcaster and stored as given; the event handed to `evolve` is the upcast one, the same a later
-   * read returns.
+   * read returns. Inserts stay typed as the latest input: while `writeRevision` is below it, the
+   * writer must pass a payload that revision also accepts (an added optional field left out), or the
+   * insert throws `InvalidEventPayloadError`.
    */
   readonly writeRevision?: number;
 };
@@ -154,12 +156,13 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
       if (!entry) {
         throw new UnknownEventRevisionError(family.eventType, writeRevision);
       }
+      // What the store will hold (`undefined` members dropped), so `evolve` folds exactly what a
+      // later read of this row returns, through the same upcaster.
+      const storedPayload = parsePayload(jsonValueSchema, JSON.parse(JSON.stringify(input.payload)), family.eventType, writeRevision);
       const event: EventOf<C, K> = {
         eventType: input.eventType,
-        payload: parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, input.payload, family.eventType, writeRevision),
+        payload: parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, storedPayload, family.eventType, writeRevision),
       };
-      // Stored as the writer gave it, the shape an instance that only knows this revision reads.
-      const storedPayload = parsePayload(jsonValueSchema, input.payload, family.eventType, writeRevision);
       return { eventRevision: writeRevision, event, storedPayload };
     }
 
