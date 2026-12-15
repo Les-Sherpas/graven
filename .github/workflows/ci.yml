@@ -29,7 +29,7 @@ jobs:
   # publishes every version the registry does not have yet.
   release:
     needs: check
-    # Les-Sherpas/graven publishes to GitHub Packages; upstream and other forks run the checks alone.
+    # Les-Sherpas/graven publishes to npm.sherpas.com; upstream and other forks run the checks alone.
     if: github.repository == 'Les-Sherpas/graven' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -37,7 +37,10 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      packages: write
+      id-token: write
+    env:
+      # CloudFront distribution of npm.sherpas.com (cdn-dns output npm_cloudfront_distribution_id).
+      NPM_DISTRIBUTION_ID: E1BM6353AK2AJF
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -45,9 +48,13 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # Assumes the role that writes @les-sherpas/graven* to the sherpas-npm bucket and invalidates
+      # npm.sherpas.com; the role and its GitHub OIDC trust live in sherpas-infrastructure.
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::226016658082:role/npm-publish-graven
+          aws-region: eu-west-3
       - uses: changesets/action@v2
         with:
           version-script: bun run version
           publish-script: bun run release
-        env:
-          NPM_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

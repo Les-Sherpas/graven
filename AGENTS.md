@@ -48,5 +48,5 @@ Update the package list in all of:
 
 ## Release
 - Never bump `version` by hand; add a changeset (`bun run changeset`). Both packages share one version (`fixed`).
-- Push to `main` opens/updates the "Version Packages" PR; merging it publishes every unpublished version to GitHub Packages (`.github/workflows/ci.yml` `release` job, `Les-Sherpas/graven` only).
+- Push to `main` opens/updates the "Version Packages" PR; merging it publishes every unpublished version to the private registry https://npm.sherpas.com (`.github/workflows/ci.yml` `release` job, `Les-Sherpas/graven` only).
 - Publishing goes through `scripts/publish.ts`; never `changeset publish` (npm ships `workspace:*` verbatim).

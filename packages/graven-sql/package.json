@@ -21,7 +21,7 @@
   ],
   "sideEffects": false,
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "registry": "https://npm.sherpas.com/"
   },
   "dependencies": {
     "@les-sherpas/graven": "workspace:*",
