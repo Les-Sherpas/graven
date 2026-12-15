@@ -21,10 +21,12 @@ export type EventFamily<T extends string, S extends SchemaOf<JsonValue>> = {
    * The revision new events are written at; defaults to `latestRevision`. Set it below to ship a
    * revision readable one deploy before it is written: under a rolling deploy, an instance that does
    * not know a revision throws when it reads one. An insert is then validated by that revision's
-   * upcaster and stored as given; the event handed to `evolve` is the upcast one, the same a later
-   * read returns. Inserts stay typed as the latest input: while `writeRevision` is below it, the
-   * writer must pass a payload that revision also accepts (an added optional field left out), or the
-   * insert throws `InvalidEventPayloadError`.
+   * upcaster and stored as given, `undefined` members dropped; the event handed to `evolve` is the
+   * upcast one, the same a later read returns. Inserts stay typed as the latest input: while
+   * `writeRevision` is below it, pass a payload the written revision also accepts. An upcaster that
+   * rejects unknown keys (`z.strictObject`) makes an added field throw `InvalidEventPayloadError`;
+   * one that strips them stores the field as given but drops it on every read, so an added field a
+   * reader must see still requires raising `writeRevision`.
    */
   readonly writeRevision?: number;
 };
