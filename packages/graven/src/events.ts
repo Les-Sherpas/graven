@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { InvalidEventFamilyError, InvalidEventPayloadError, UnknownEventRevisionError, UnknownEventTypeError } from "./errors.js";
-import type { JsonValue } from "./json.js";
+import { jsonValueSchema, type JsonValue } from "./json.js";
 import type { StoredEvent, TimedEvent } from "./types.js";
 
 /** A schema bound on the core `$ZodType`, not classic `z.ZodType`: libraries augment the classic
@@ -17,6 +17,14 @@ export type EventFamily<T extends string, S extends SchemaOf<JsonValue>> = {
   readonly latest: S;
   /** One entry per older revision: parses that revision's stored payload into the latest shape. */
   readonly previous?: readonly Upcaster<z.output<S>>[];
+  /**
+   * The revision new events are written at; defaults to `latestRevision`. Set it below to ship a
+   * revision readable one deploy before it is written: under a rolling deploy, an instance that does
+   * not know a revision throws when it reads one. An insert is then validated by that revision's
+   * upcaster and stored as given; the event handed to `evolve` is the upcast one, the same a later
+   * read returns.
+   */
+  readonly writeRevision?: number;
 };
 
 /** Any family: the constraint every event-set parameter takes. */
@@ -56,7 +64,10 @@ export type InsertableEventOf<C extends EventFamilies, K extends EventTypeOf<C> 
 
 export type ParsedInsertable<C extends EventFamilies> = {
   readonly eventRevision: number;
+  /** The latest-shape event, what `evolve` folds. */
   readonly event: EventOf<C>;
+  /** The payload as stored at `eventRevision`. */
+  readonly storedPayload: JsonValue;
 };
 
 export interface EventRegistry<C extends EventFamilies> {
@@ -90,6 +101,11 @@ function validateFamilies(families: EventFamilies): void {
       if (!revisionsSeen.has(revision)) {
         throw new InvalidEventFamilyError(family.eventType, revision, "missing-upcaster");
       }
+    }
+
+    const writeRevision = family.writeRevision ?? family.latestRevision;
+    if (!Number.isInteger(writeRevision) || writeRevision < 1 || writeRevision > family.latestRevision) {
+      throw new InvalidEventFamilyError(family.eventType, writeRevision, "write-revision-out-of-range");
     }
   }
 }
@@ -129,8 +145,24 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
 
   const isEventType = (value: string): value is EventTypeOf<C> => byType.has(value);
 
-  function decodeLatest<K extends EventTypeOf<C>>(input: InsertableEventOf<C, K>): ParsedInsertable<C> {
+  function decodeInsertable<K extends EventTypeOf<C>>(input: InsertableEventOf<C, K>): ParsedInsertable<C> {
     const family = familyFor(input.eventType);
+    const writeRevision = family.writeRevision ?? family.latestRevision;
+    if (writeRevision < family.latestRevision) {
+      // validateFamilies guarantees an upcaster for every revision below latest.
+      const entry = (family.previous ?? []).find((candidate) => candidate.revision === writeRevision);
+      if (!entry) {
+        throw new UnknownEventRevisionError(family.eventType, writeRevision);
+      }
+      const event: EventOf<C, K> = {
+        eventType: input.eventType,
+        payload: parsePayload<UpcasterSchema<FamilyOf<C, K>>>(entry.parse, input.payload, family.eventType, writeRevision),
+      };
+      // Stored as the writer gave it, the shape an instance that only knows this revision reads.
+      const storedPayload = parsePayload(jsonValueSchema, input.payload, family.eventType, writeRevision);
+      return { eventRevision: writeRevision, event, storedPayload };
+    }
+
     const event: EventOf<C, K> = {
       eventType: input.eventType,
       payload: parsePayload<FamilyOf<C, K>["latest"]>(
@@ -140,7 +172,7 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
         family.latestRevision,
       ),
     };
-    return { eventRevision: family.latestRevision, event };
+    return { eventRevision: family.latestRevision, event, storedPayload: event.payload };
   }
 
   function decodeStored<K extends EventTypeOf<C>>(eventType: K, stored: StoredEvent): TimedEvent<EventOf<C, K>> {
@@ -172,7 +204,7 @@ export function defineEvents<const C extends EventFamilies>(families: C): EventR
 
   return {
     parseInsertable(input) {
-      return decodeLatest(input);
+      return decodeInsertable(input);
     },
 
     parseStored(stored) {

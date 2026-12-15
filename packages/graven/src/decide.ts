@@ -203,7 +203,7 @@ async function attemptDecide<S, C extends EventFamilies, R, W>(
       eventId: attempt.newId(),
       eventType: entry.event.eventType,
       eventRevision: entry.eventRevision,
-      payload: entry.event.payload,
+      payload: entry.storedPayload,
       occurredAt,
     }));
 
