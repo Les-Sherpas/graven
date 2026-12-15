@@ -3,18 +3,6 @@
 // Copied from sherpas-toolbox scripts/npm-s3/packument.cjs (PR #1563) so the two registries agree.
 'use strict';
 
-const SCOPE = '@les-sherpas';
-
-/** `graven`, `@les-sherpas/graven` or `@Les-Sherpas/Graven` → `@les-sherpas/graven`. */
-function normalizeName(input) {
-  const name = String(input || '').toLowerCase();
-  const full = name.startsWith('@') ? name : `${SCOPE}/${name}`;
-  if (!/^@les-sherpas\/[a-z0-9][a-z0-9._-]*$/.test(full)) {
-    throw new Error(`not a ${SCOPE} package name: ${JSON.stringify(input)}`);
-  }
-  return full;
-}
-
 /** npm's tarball file name: the unscoped name and the version. */
 function tarballFile(name, version) {
   return `${name.split('/')[1]}-${version}.tgz`;
@@ -30,16 +18,6 @@ function packumentKey(name) {
 
 function tarballUrl(registryUrl, name, version) {
   return `${registryUrl.replace(/\/+$/, '')}/${tarballKey(name, version)}`;
-}
-
-/**
- * npm refuses a dist-tag that is a valid semver range (`1`, `v2`, `1.x`): its name would be read as a
- * version. `latest` and `beta` pass.
- */
-function assertDistTag(tag) {
-  if (!/^[a-z][a-z0-9._-]*$/i.test(tag) || /^v?\d/i.test(tag)) {
-    throw new Error(`invalid dist-tag: ${JSON.stringify(tag)}`);
-  }
 }
 
 /** The version document npm stores: the published package.json, plus `_id` and `dist`. */
@@ -114,7 +92,6 @@ function withTag(tags, tag, version) {
  * already there: a published version is immutable. Returns a new object; `existing` is not modified.
  */
 function addVersion(existing, { manifest, dist, tag, now, tooling }) {
-  assertDistTag(tag);
   const base = existing || emptyPackument(manifest.name);
   if (base.name !== manifest.name) {
     throw new Error(
@@ -146,13 +123,8 @@ function addVersion(existing, { manifest, dist, tag, now, tooling }) {
 }
 
 module.exports = {
-  normalizeName,
-  tarballFile,
   tarballKey,
   packumentKey,
   tarballUrl,
-  assertDistTag,
-  versionManifest,
   addVersion,
-  isHigherVersion,
 };

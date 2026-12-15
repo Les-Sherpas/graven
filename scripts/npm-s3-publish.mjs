@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
 import packument from './npm-s3/packument.cjs';
 import {
   REGISTRY_URL,
@@ -21,52 +20,21 @@ import {
   updatePackument,
 } from './npm-s3/s3.mjs';
 
-const { addVersion, assertDistTag, normalizeName, tarballUrl } = packument;
+const { addVersion, tarballUrl } = packument;
 
-const USAGE = `Usage: bun scripts/npm-s3-publish.mjs [--tag <dist-tag>] [--dry-run]
-
-Publishes the package in the current directory to ${REGISTRY_URL}: bun pm pack, skip a version
-already in its index.json, upload the tarball, add the version to index.json (S3 conditional
-write, retried on a concurrent change), point the dist-tag at it, invalidate CloudFront.
-
-  --tag <dist-tag>       dist-tag to set (default latest)
-  --dry-run              pack and print the version document; no AWS call
-  -h, --help             this help
-
-Environment: AWS credentials (the npm-publish-graven role), NPM_DISTRIBUTION_ID (CloudFront
-distribution of npm.sherpas.com), CHANGESETS_OUTPUT (changesets/action tags file, optional),
-NPM_BUCKET (default sherpas-npm), NPM_REGISTRY_URL (default https://npm.sherpas.com).`;
-
-const { values } = parseArgs({
-  options: {
-    tag: { type: 'string', default: 'latest' },
-    'dry-run': { type: 'boolean', default: false },
-    help: { type: 'boolean', short: 'h', default: false },
-  },
-});
-
-if (values.help) {
-  console.log(USAGE);
-  process.exit(0);
-}
-
-const tag = values.tag;
-assertDistTag(tag);
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-const name = normalizeName(manifest.name);
-if (name !== manifest.name) {
-  throw new Error(`package.json name ${manifest.name} is not ${name}`);
+const { name } = manifest;
+if (!/^@les-sherpas\/[a-z0-9][a-z0-9._-]*$/.test(name)) {
+  throw new Error(`not a @les-sherpas package name: ${JSON.stringify(name)}`);
 }
 
 const { version } = manifest;
-if (!values['dry-run']) {
-  distributionId();
-  // Checked before any upload; updatePackument checks it again against the document it writes.
-  const current = await readPackument(name);
-  if (current?.doc.versions?.[version]) {
-    console.log(`${name}@${version} already published`);
-    process.exit(0);
-  }
+distributionId();
+// Checked before any upload; updatePackument checks it again against the document it writes.
+const current = await readPackument(name);
+if (current?.doc.versions?.[version]) {
+  console.log(`${name}@${version} already published`);
+  process.exit(0);
 }
 
 const work = mkdtempSync(join(tmpdir(), 'npm-s3-publish-'));
@@ -104,45 +72,34 @@ try {
   };
   const tooling = { nodeVersion: process.versions.node };
 
-  if (values['dry-run']) {
-    const doc = addVersion(null, {
-      manifest: packed,
-      dist,
-      tag,
-      now: new Date(),
-      tooling,
-    });
-    console.log(JSON.stringify(doc.versions[version], null, 2));
-  } else {
-    console.log(
-      `${name}@${version}: tarball ${await putTarball(name, version, bytes, sums)}`
-    );
-    await updatePackument(name, (doc) =>
-      addVersion(doc, { manifest: packed, dist, tag, now: new Date(), tooling })
-    );
-    // The version is now in index.json. Record the git-tag line before anything else can fail, so a
-    // later failure cannot lose the tag on the re-run that finds the version already published.
-    // changesets/action turns each git-tag line into a git tag and a GitHub release.
-    if (process.env.CHANGESETS_OUTPUT) {
-      appendFileSync(
-        process.env.CHANGESETS_OUTPUT,
-        `${JSON.stringify({ type: 'git-tag', tag: `${name}@${version}`, packageName: name })}\n`
-      );
-    }
-    // Invalidation is best-effort: index.json carries Cache-Control: max-age=60, so a failure only
-    // delays visibility, never blocks the publish.
-    let invalidation;
-    try {
-      invalidation = await invalidate(name, `${name}@${version}`);
-    } catch (err) {
-      console.error(
-        `${name}@${version}: invalidation failed (${err?.message ?? err})`
-      );
-    }
-    console.log(
-      `${name}@${version} published to ${REGISTRY_URL} as ${tag} (invalidation ${invalidation ?? 'none'})`
+  console.log(
+    `${name}@${version}: tarball ${await putTarball(name, version, bytes, sums)}`
+  );
+  await updatePackument(name, (doc) =>
+    addVersion(doc, { manifest: packed, dist, tag: 'latest', now: new Date(), tooling })
+  );
+  // The version is now in index.json. Record the git-tag line before anything else can fail, so a
+  // later failure cannot lose the tag on the re-run that finds the version already published.
+  // changesets/action turns each git-tag line into a git tag and a GitHub release.
+  if (process.env.CHANGESETS_OUTPUT) {
+    appendFileSync(
+      process.env.CHANGESETS_OUTPUT,
+      `${JSON.stringify({ type: 'git-tag', tag: `${name}@${version}`, packageName: name })}\n`
     );
   }
+  // Invalidation is best-effort: index.json carries Cache-Control: max-age=60, so a failure only
+  // delays visibility, never blocks the publish.
+  let invalidation;
+  try {
+    invalidation = await invalidate(name, `${name}@${version}`);
+  } catch (err) {
+    console.error(
+      `${name}@${version}: invalidation failed (${err?.message ?? err})`
+    );
+  }
+  console.log(
+    `${name}@${version} published to ${REGISTRY_URL} as latest (invalidation ${invalidation ?? 'none'})`
+  );
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

@@ -17,10 +17,8 @@ import packument from './packument.cjs';
 
 const { packumentKey, tarballKey } = packument;
 
-export const REGISTRY_URL = (
-  process.env.NPM_REGISTRY_URL || 'https://npm.sherpas.com'
-).replace(/\/+$/, '');
-export const BUCKET = process.env.NPM_BUCKET || 'sherpas-npm';
+export const REGISTRY_URL = 'https://npm.sherpas.com';
+const BUCKET = 'sherpas-npm';
 const ATTEMPTS = 5;
 
 /** The CloudFront distribution id, refused when empty or still the Woodpecker placeholder UNSET. */
@@ -120,7 +118,7 @@ export async function updatePackument(name, update) {
   }
 }
 
-export async function headTarball(name, version) {
+async function headTarball(name, version) {
   try {
     return await s3.send(
       new HeadObjectCommand({
@@ -135,7 +133,7 @@ export async function headTarball(name, version) {
 }
 
 /** True when the object holds exactly these bytes: same size, and the same sha1 or single-part MD5 ETag. */
-export function sameTarball(head, bytes, sums) {
+function sameTarball(head, bytes, sums) {
   if (!head || head.ContentLength !== bytes.length) return false;
   if (head.Metadata?.sha1) return head.Metadata.sha1 === sums.shasum;
   return head.ETag === `"${sums.md5}"`;
