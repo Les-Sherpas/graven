@@ -1,11 +1,5 @@
 # @spare-cycles/graven
 
-## 0.5.1
-
-### Patch Changes
-
-- `defineEvent` takes an optional `writeRevision` (1 ≤ `writeRevision` ≤ `latestRevision`, default `latestRevision`): a revision can be declared and read one deploy before it is written, so a rolling deploy keeps storing at the older revision while the newer revision already reads. `ParsedInsertable` gains `storedPayload`.
-
 ## 0.5.0
 
 ### Minor Changes
